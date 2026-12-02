@@ -9,6 +9,11 @@ Setup with the recommended app: add this repository, install and start **Self-ho
 choose the `ha-connection.json` file from your server administrator and press **Connect**.
 After Home Assistant restarts, sign in under Settings 竊・Home Assistant Cloud.
 
+Already using the older setup app or another self-hosted Cloud copy? Install **Self-hosted Cloud** and press
+**Move to this app**: your Cloud login and `configuration.yaml` stay, the older copy is kept aside, and **Undo move**
+puts it back. Local voice settings (your own Wyoming speech-to-text and text-to-speech) move too, and can be set,
+checked and changed later under **Voice services** in the app.
+
 ---
 
 # Self-hosted Cloud setup
