@@ -1,3 +1,16 @@
+# Self-hosted Cloud apps
+
+| App | Use |
+|---|---|
+| **Self-hosted Cloud** (`selfhost_cloud`) | Recommended for new setups. Uses the built-in Home Assistant Cloud, changes only where it signs in, and repairs itself after Home Assistant updates. |
+| Self-hosted Cloud setup (`selfhost_cloud_setup`) | Older installer for Core 2026.10.4. Kept for existing installs; do not install both. |
+
+Setup with the recommended app: add this repository, install and start **Self-hosted Cloud**, open it,
+choose the `ha-connection.json` file from your server administrator and press **Connect**.
+After Home Assistant restarts, sign in under Settings 竊・Home Assistant Cloud.
+
+---
+
 # Self-hosted Cloud setup
 
 Home Assistant app repository for a fresh HAOS installation, pinned to Core 2026.10.4. Add this repository URL to the HA app store and install **Self-hosted Cloud setup**. It requires a separately prepared self-hosted Cloud backend and its `ha-connection.json`.
