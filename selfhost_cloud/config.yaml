@@ -1,5 +1,5 @@
 name: Self-hosted Cloud
-version: 1.2.0
+version: 1.2.1
 slug: selfhost_cloud
 description: Use Home Assistant Cloud with your own server and keep it working after updates
 url: https://github.com/toukumo/Home-Assistant-Self-Hosting-Cloud

@@ -444,6 +444,10 @@ class Manager:
             status = self.shim_status()
             if changed:
                 return self._restart_once(state, version, "files", changed)
+            if status and status.get("core") == version and status.get("shim") != self.shim_version:
+                # An older shim is still loaded (an app update whose restart was
+                # deferred or refused). Retry; _restart_once keeps the once-per-build limit.
+                return self._restart_once(state, version, "upgrade", [status.get("shim")])
             if not status or status.get("core") != version or status.get("shim") != self.shim_version:
                 # The shim has not run on this Core yet; give it one more pass.
                 seen = state.setdefault("waiting", {})

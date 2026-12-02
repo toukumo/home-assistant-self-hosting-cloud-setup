@@ -25,7 +25,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_public_key
 from . import selfhost_voice
 from .selfhost_login import SUPPORTED_CALLS, LocalCognito, Settings
 
-SHIM_VERSION = "1.1.0"
+SHIM_VERSION = "1.1.1"
 BUILTIN = "homeassistant.components.cloud"
 SETTINGS_DIR = "selfhost"
 SETTINGS_FILE = "cloud.json"
@@ -128,10 +128,7 @@ def load_settings(config_dir: str) -> Settings:
             tls.load_verify_locations(cadata=_read(base / names["ca"], 65536).decode("ascii"))
         except (OSError, ValueError, ssl.SSLError):
             raise ShimError("settings_invalid", "ca") from None
-    try:
-        selfhost_voice.parse(data.get("local_voice"))
-    except ValueError:
-        raise ShimError("settings_invalid", "local_voice") from None
+    # local_voice is checked by setup_voice(); a bad block turns voice off only.
     return Settings(data["url"].rstrip("/"), public_key, tls)
 
 
@@ -145,7 +142,7 @@ def setup_voice(config_dir: str) -> str:
     """Register the local voice handler; never stops Cloud."""
     try:
         config = load_voice(config_dir)
-    except (OSError, ValueError):
+    except (OSError, ValueError, ShimError):
         return "unavailable:settings_invalid"
     if config is None:
         return "off"
