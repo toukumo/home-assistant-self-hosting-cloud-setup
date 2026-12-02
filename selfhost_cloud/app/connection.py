@@ -119,11 +119,14 @@ def local_voice(config) -> tuple:
     for value in config.values():
         if not isinstance(value, str) or len(value) > 128 or not VOICE_URI.fullmatch(value):
             raise ValueError("bad_voice")
-        host = urlsplit(value).hostname or ""
         try:
-            address = ipaddress.ip_address(host)
+            uri = urlsplit(value)
+            address = ipaddress.ip_address(uri.hostname or "")
+            port = uri.port
         except ValueError:
             raise ValueError("bad_voice") from None
+        if not port:
+            raise ValueError("bad_voice")
         if not any(address in net for net in LOCAL_NETWORKS if net.version == address.version):
             raise ValueError("bad_voice")
     return tuple(sorted(config.items()))
