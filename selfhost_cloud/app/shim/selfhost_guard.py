@@ -25,7 +25,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_public_key
 from . import selfhost_voice
 from .selfhost_login import SUPPORTED_CALLS, LocalCognito, Settings
 
-SHIM_VERSION = "1.1.1"
+SHIM_VERSION = "1.2.0"
 BUILTIN = "homeassistant.components.cloud"
 SETTINGS_DIR = "selfhost"
 SETTINGS_FILE = "cloud.json"
@@ -48,9 +48,11 @@ MANIFEST_FIELDS = (
     "dependencies",
     "integration_type",
     "iot_class",
-    "preview_features",
     "single_config_entry",
 )
+# Built-in preview (Labs) features the self-hosted server does not serve.
+# Leaving them out hides the switch, and Labs clears a stored "on" state.
+DROPPED_MANIFEST_FIELDS = ("preview_features",)
 URL_PATTERN = re.compile(r"https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*/?")
 FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 MODULE_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
@@ -192,7 +194,26 @@ def check_patch_point():
     for name, text in _sdk_sources(getattr(module, "__file__", "")):
         if re.search(r"\b(pycognito|boto3|botocore)\b|_create_cognito_client", text):
             raise ShimError("sdk_uses_aws", name)
+    check_development_defaults()
     return CognitoAuth
+
+
+def check_development_defaults() -> None:
+    """Development mode must take every host and id from configuration.yaml.
+
+    If the SDK ever fills in development defaults, a missing setting would
+    send requests (and tokens) to a host other than the self-hosted server.
+    """
+    try:
+        from hass_nabucasa import const  # noqa: PLC0415
+    except ImportError:
+        raise ShimError("patch_point_missing", "hass_nabucasa.const") from None
+    for table in ("DEFAULT_SERVERS", "DEFAULT_VALUES"):
+        values = getattr(const, table, None)
+        if not isinstance(values, dict) or not isinstance(values.get("development", {}), dict):
+            raise ShimError("sdk_dev_defaults", table)
+        if any(values.get("development", {}).values()):
+            raise ShimError("sdk_dev_defaults", table)
 
 
 def _module_functions(module):
@@ -266,6 +287,10 @@ def sync_package(own: Path | None = None) -> list[str]:
                 manifest[field] = built_in[field]
             else:
                 manifest.pop(field, None)
+    for field in DROPPED_MANIFEST_FIELDS:
+        if field in manifest:
+            del manifest[field]
+            changed = True
     if manifest.get("requirements") != []:
         manifest["requirements"] = []
         changed = True
@@ -292,6 +317,20 @@ def prepare(config_dir: str, conf: dict | None) -> list[str]:
     global voice_state  # noqa: PLW0603
     voice_state = setup_voice(config_dir)
     return restart
+
+
+def update_status(config_dir: str, **fields) -> None:
+    """Merge live connection facts into the status file; never secrets."""
+    path = Path(config_dir) / SETTINGS_DIR / STATUS_FILE
+    try:
+        status = json.loads(_read(path, 16384))
+    except (OSError, ValueError, ShimError):
+        return
+    if not isinstance(status, dict):
+        return
+    status.update(fields)
+    status["heartbeat"] = datetime.now(UTC).isoformat(timespec="seconds")
+    _write(path, (json.dumps(status, indent=2) + "\n").encode())
 
 
 def write_status(config_dir: str, state: str, reason: str = "", restart: list[str] | None = None,

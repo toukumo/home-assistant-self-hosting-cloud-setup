@@ -34,8 +34,46 @@ OWN_MODULES = ("__init__.py", "selfhost_guard.py", "selfhost_login.py", "selfhos
 SETTINGS = ("cloud.json", "jwt-public.pem", "ca.pem")
 NOTIFICATION_ID = "selfhost_cloud_app"
 # Shim refusals the app cannot fix by rewriting files.
-NEEDS_UPDATE = {"patch_point_missing", "patch_point_changed", "sdk_uses_aws"}
+NEEDS_UPDATE = {"patch_point_missing", "patch_point_changed", "sdk_uses_aws", "sdk_dev_defaults"}
+# Manifest fields the shim keeps equal to the built-in Cloud of the running Core
+# (selfhost_guard.MANIFEST_FIELDS). An app update must not undo that sync.
+SYNCED_MANIFEST_FIELDS = ("after_dependencies", "dependencies", "integration_type", "iot_class",
+                          "single_config_entry")
 NEEDS_CONFIG = {"cloud_mode", "api_server_mismatch"}
+
+
+# Notification texts (en, ko, ja) by kind. needs_update and needs_config are
+# not fixed by Repair, so they never tell the user to press it.
+MESSAGES = {
+    "needs_update": (
+        "Home Assistant changed in a way this app does not support yet, so Cloud is paused to keep your login "
+        "safe. Keep the Self-hosted Cloud app on automatic updates; a fixed version repairs Cloud by itself.",
+        "Home Assistant이 이 앱이 아직 모르는 방식으로 바뀌어, 로그인을 보호하려고 Cloud를 잠시 멈췄습니다. "
+        "Self-hosted Cloud 앱의 자동 업데이트를 켜 두면 고쳐진 버전이 스스로 Cloud를 복구합니다.",
+        "Home Assistant がこのアプリの未対応の形で変わったため、ログインを守るため Cloud を一時停止しました。"
+        "Self-hosted Cloud アプリの自動更新をオンにしておくと、修正版が自動で Cloud を復旧します。"),
+    "needs_config": (
+        "The cloud: section of configuration.yaml no longer matches your server. Open the Self-hosted Cloud "
+        "app for details; nothing was changed.",
+        "configuration.yaml의 cloud: 설정이 서버와 맞지 않습니다. Self-hosted Cloud 앱에서 자세한 내용을 "
+        "확인하세요. 아무것도 바꾸지 않았습니다.",
+        "configuration.yaml の cloud: 設定がサーバーと一致しません。Self-hosted Cloud アプリで詳細を確認して"
+        "ください。何も変更していません。"),
+    "cloud_disconnected": (
+        "Home Assistant has not been connected to your Cloud server for about 15 minutes, so remote access, "
+        "voice and backups may not work. Nothing needs changing in Home Assistant; if this lasts, tell your "
+        "server administrator. This message goes away by itself when the connection returns.",
+        "Home Assistant가 약 15분째 Cloud 서버에 연결되지 않아 원격 접속·음성·백업이 안 될 수 있습니다. "
+        "Home Assistant에서 바꿀 것은 없습니다. 계속되면 서버 관리자에게 알려 주세요. 연결이 돌아오면 "
+        "이 알림은 저절로 사라집니다.",
+        "Home Assistant が約 15 分間 Cloud サーバーに接続できていないため、リモートアクセス・音声・バックアップが"
+        "使えない場合があります。Home Assistant 側で変更することはありません。続く場合はサーバー管理者に"
+        "連絡してください。接続が戻るとこの通知は自動で消えます。"),
+    "needs_repair": (
+        "Self-hosted Cloud needs attention. Open the app and press Repair.",
+        "Self-hosted Cloud에 확인이 필요합니다. 앱을 열고 복구를 누르세요.",
+        "Self-hosted Cloud の確認が必要です。アプリを開いて「修復」を押してください。"),
+}
 
 
 class Refused(Exception):
@@ -199,7 +237,14 @@ class Manager:
         if not installed:
             _, reason = self._previous()
             migration = {"possible": reason is None, "reason": reason}
+        server = None
+        if installed:
+            try:
+                server = json.loads(read(self.record, 16384)).get("server")
+            except (OSError, ValueError, AttributeError, Refused):
+                server = None
         return {"installed": installed, "kind": self.kind() if installed else None,
+                "server": server, "app": self.app_version,
                 "logged_in": self.logged_in(), "migration": migration,
                 "shim_version": self.shim_version, "build": self.build,
                 "shim": self.shim_status(), "last": last,
@@ -474,11 +519,20 @@ class Manager:
                 changed.append(name)
         manifest = self.shim / "manifest.json"
         try:
-            current = json.loads(manifest.read_text()).get("version")
+            live = json.loads(manifest.read_text())
+            current = live.get("version")
         except (OSError, ValueError, AttributeError):
-            current = None
+            live, current = None, None
         if current != self.shim_version:
-            write(manifest, (self.bundle / "manifest.json").read_bytes())
+            new = json.loads((self.bundle / "manifest.json").read_text())
+            if isinstance(live, dict):
+                # Keep what the shim synced to this Core; take the rest from the bundle.
+                for field in SYNCED_MANIFEST_FIELDS:
+                    if field in live:
+                        new[field] = live[field]
+                    else:
+                        new.pop(field, None)
+            write(manifest, (json.dumps(new, indent=2) + "\n").encode())
             changed.append("manifest.json")
         alias = (self.bundle / "tts.py").read_bytes()
         for path in self.shim.glob("*.py"):
@@ -531,14 +585,46 @@ class Manager:
             if status.get("restart_needed") and status.get("updated", "") > last:
                 return self._restart_once(state, version, "shim_request", status["restart_needed"])
             if status.get("state") == "running":
-                if state.get("notified"):
-                    state["notified"] = {}
+                if self._offline(status):
+                    state["offline"] = state.get("offline", 0) + 1
+                    self._save(state)
+                    if state["offline"] >= 3:
+                        self._notify(state, "cloud_disconnected")
+                    return self._event("cloud_disconnected", passes=state["offline"])
+                if state.get("notified") or state.get("odd") or state.get("offline"):
+                    state["notified"], state["odd"], state["offline"] = {}, 0, 0
                     self._save(state)
                     self._safe(self.supervisor.dismiss, NOTIFICATION_ID)
                 return self._event("ok")
+            if status.get("state") == "builtin_setup_failed":
+                # Home Assistant's own Cloud did not start on this Core: an app
+                # update is needed; restarting or Repair cannot fix it.
+                reason = f"builtin_setup_failed:{status.get('reason', '')}"
+                self._notify(state, "needs_update", reason)
+                return self._event("needs_update", reason=reason)
+            state["odd"] = state.get("odd", 0) + 1
+            self._save(state)
+            if state["odd"] >= 3:
+                self._notify(state, "needs_update", f"unknown_shim_state:{status.get('state')}")
             return self._event("unknown_shim_state", shim=status.get("state"))
         finally:
             self.lock.release()
+
+    @staticmethod
+    def _offline(status: dict) -> bool:
+        """Signed in, but the Cloud connection is down or the shim went quiet."""
+        if status.get("logged_in") is not True:
+            return False
+        if status.get("iot_connected") is False:
+            return True
+        beat = status.get("heartbeat")
+        if not isinstance(beat, str):
+            return False
+        try:
+            age = datetime.now(UTC) - datetime.fromisoformat(beat)
+        except ValueError:
+            return False
+        return age.total_seconds() > 20 * 60
 
     def repair(self) -> dict:
         """User pressed Repair: put files back and restart once more."""
@@ -557,7 +643,10 @@ class Manager:
     def _restart_once(self, state: dict, version: str, why: str, detail, manual: bool = False) -> dict:
         key = f"{version}:{self.build}"
         restarts = state.setdefault("restarts", {})
-        if restarts.get(key, 0) >= 1 and not manual:
+        # A shim request (new aliases or manifest for this Core) may follow the
+        # restart that loaded new files; nothing else gets a second try.
+        limit = 2 if why == "shim_request" else 1
+        if restarts.get(key, 0) >= limit and not manual:
             self._notify(state, "repair_limit", why)
             return self._event("repair_limit", why=why)
         if self.supervisor.busy():
@@ -579,21 +668,9 @@ class Manager:
             return
         notified[kind] = reason
         self._save(state)
-        messages = {
-            "needs_update": ("Cloud is stopped to keep your login safe because Home Assistant changed. "
-                             "Update the Self-hosted Cloud app; it will repair Cloud by itself.",
-                             "Home Assistant이 바뀌어 로그인을 보호하려고 Cloud를 멈췄습니다. "
-                             "Self-hosted Cloud 앱을 업데이트하면 스스로 복구합니다."),
-            "needs_config": ("The cloud: section of configuration.yaml no longer matches the server. "
-                             "Open the Self-hosted Cloud app for details.",
-                             "configuration.yaml의 cloud: 설정이 서버와 맞지 않습니다. "
-                             "Self-hosted Cloud 앱에서 자세한 내용을 확인하세요."),
-        }
-        default = ("Self-hosted Cloud needs attention. Open the app and press Repair.",
-                   "Self-hosted Cloud에 확인이 필요합니다. 앱을 열고 복구를 누르세요.")
-        english, korean = messages.get(kind, default)
+        text = MESSAGES.get(kind, MESSAGES["needs_repair"])
         self._safe(self.supervisor.notify, "Self-hosted Cloud",
-                   f"{english}\n\n{korean}\n\n(code: {kind}{':' + reason if reason else ''})", NOTIFICATION_ID)
+                   "\n\n".join(text) + f"\n\n(code: {kind}{':' + reason if reason else ''})", NOTIFICATION_ID)
 
     @staticmethod
     def _safe(call, *args) -> None:

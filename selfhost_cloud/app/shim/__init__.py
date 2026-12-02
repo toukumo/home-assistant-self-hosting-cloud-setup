@@ -13,9 +13,13 @@ Do not edit them by hand.
 from __future__ import annotations
 
 import logging
+import os
+
+from datetime import timedelta
 
 from homeassistant.components import cloud as _builtin, persistent_notification
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
 from . import selfhost_guard
@@ -42,6 +46,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         reason = getattr(err, "reason", "unexpected_error")
         _LOGGER.error("Self-hosted Cloud did not start (%s): %s", reason, err)
         await _status(hass, "failed_closed", reason)
+        if await hass.async_add_executor_job(_app_installed, config_dir):
+            # The app reads the status and gives the right advice for this reason.
+            return False
         persistent_notification.async_create(
             hass,
             "Home Assistant Cloud was not started, to keep your login safe. "
@@ -56,8 +63,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         )
         return False
 
-    if not await _builtin.async_setup(hass, config):
-        await _status(hass, "builtin_setup_failed", "", restart)
+    try:
+        started = await _builtin.async_setup(hass, config)
+    except Exception as err:  # noqa: BLE001 - a Core change; tell the app, keep Core up
+        _LOGGER.exception("Built-in Home Assistant Cloud setup failed")
+        await _status(hass, "builtin_setup_failed", type(err).__name__, restart)
+        return False
+    if not started:
+        await _status(hass, "builtin_setup_failed", "returned_false", restart)
         return False
     persistent_notification.async_dismiss(hass, NOTIFICATION_ID)
     _turn_off_alexa(hass)
@@ -79,7 +92,44 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     else:
         persistent_notification.async_dismiss(hass, VOICE_NOTIFICATION_ID)
     await _status(hass, "running", "", restart, voice)
+    _track_connection(hass)
     return True
+
+
+def _track_connection(hass: HomeAssistant) -> None:
+    """Record whether Cloud is really connected, for the app's watch."""
+    try:
+        cloud = hass.data[_builtin.DATA_CLOUD]
+    except (AttributeError, KeyError):
+        return
+
+    def facts() -> dict:
+        values = {}
+        for key, read in (("logged_in", lambda: cloud.is_logged_in),
+                          ("iot_connected", lambda: cloud.iot.connected),
+                          ("remote_connected", lambda: cloud.remote.is_connected)):
+            try:
+                values[key] = bool(read())
+            except Exception:  # noqa: BLE001 - an SDK change only hides one fact
+                values[key] = None
+        return values
+
+    async def record(*_args) -> None:
+        try:
+            await hass.async_add_executor_job(
+                lambda: selfhost_guard.update_status(hass.config.config_dir, **facts()))
+        except OSError as err:
+            _LOGGER.debug("Could not record Cloud connection state: %s", err)
+
+    try:
+        _builtin.async_listen_connection_change(hass, record)
+    except AttributeError:
+        pass
+    async_track_time_interval(hass, record, timedelta(minutes=5))
+
+
+def _app_installed(config_dir: str) -> bool:
+    return os.path.isfile(os.path.join(config_dir, ".selfhost-cloud", "install.json"))
 
 
 async def _status(hass: HomeAssistant, state: str, reason: str, restart=None, voice: str = "off") -> None:
