@@ -13,6 +13,7 @@ shim build, and leave Core running whenever something is uncertain.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 import hashlib
 import json
@@ -26,9 +27,10 @@ import time
 
 import yaml
 
-from connection import SERVER_FIELDS, Connection, parse, validate
+from connection import SERVER_FIELDS, Connection, local_voice, parse, validate
 
-OWN_MODULES = ("__init__.py", "selfhost_guard.py", "selfhost_login.py")
+OWN_MODULES = ("__init__.py", "selfhost_guard.py", "selfhost_login.py", "selfhost_voice.py",
+               "selfhost_voice_bridge.py")
 SETTINGS = ("cloud.json", "jwt-public.pem", "ca.pem")
 NOTIFICATION_ID = "selfhost_cloud_app"
 # Shim refusals the app cannot fix by rewriting files.
@@ -215,11 +217,11 @@ class Manager:
                 return None, "unknown_layout"
             if info.get("ca") != "/config/selfhost/ca.pem" or info.get("jwt_public") != "/config/selfhost/jwt-public.pem":
                 return None, "unknown_layout"
-            if "local_voice" in info:
-                # Local voice moves with stage 4; until then keep the older copy.
-                return None, "voice_pending"
             connection = validate(info.get("url"), read(self.selfhost / "ca.pem", 65536),
                                   read(self.selfhost / "jwt-public.pem", 16384))
+            if "local_voice" in info:
+                # The shim answers Cloud voice with the same local services.
+                connection = replace(connection, voice=local_voice(info["local_voice"]))
             text = read(self.config / "configuration.yaml").decode("utf-8")
             documents = list(yaml.compose_all(text, Loader=yaml.BaseLoader))
         except (OSError, ValueError, UnicodeError, yaml.YAMLError, Refused):

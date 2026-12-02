@@ -9,8 +9,10 @@ from __future__ import annotations
 import base64
 import binascii
 from dataclasses import dataclass
+import ipaddress
 import json
 import re
+from urllib.parse import urlsplit
 
 from cryptography import x509
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -23,16 +25,26 @@ HOST = re.compile(rf"(?:{LABEL}\.)+[a-z]{{2,63}}(?:/[A-Za-z0-9._~-]+)*")
 MAX_FILE = 8192
 
 
+VOICE_KEYS = (frozenset({"stt", "tts"}), frozenset({"stt", "tts", "tts_ja"}))
+VOICE_URI = re.compile(r"tcp://(?:\[[0-9a-fA-F:]+\]|[0-9.]+):[0-9]{1,5}")
+LOCAL_NETWORKS = tuple(ipaddress.ip_network(net) for net in (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "fc00::/7", "::1/128"))
+
+
 @dataclass(frozen=True)
 class Connection:
     url: str
     host: str
     ca: bytes
     jwt_public: bytes
+    # Local Wyoming services for Cloud voice, as sorted (name, tcp://IP:port) pairs.
+    voice: tuple = ()
 
     def settings(self) -> bytes:
         """selfhost/cloud.json read by the shim."""
         data = {"url": self.url, "jwt_public": "jwt-public.pem", "ca": "ca.pem"}
+        if self.voice:
+            data["local_voice"] = dict(self.voice)
         return (json.dumps(data, indent=2) + "\n").encode()
 
     def fragment(self) -> str:
@@ -98,3 +110,20 @@ def validate(url, ca_pem: bytes, jwt_pem: bytes) -> Connection:
     if not is_ca or not isinstance(key, rsa.RSAPublicKey) or key.key_size < 2048:
         raise ValueError("bad_keys")
     return Connection(url, host, ca_pem, jwt_pem)
+
+
+def local_voice(config) -> tuple:
+    """Check a local_voice block (same rules as the shim); raise ValueError."""
+    if not isinstance(config, dict) or frozenset(config) not in VOICE_KEYS:
+        raise ValueError("bad_voice")
+    for value in config.values():
+        if not isinstance(value, str) or len(value) > 128 or not VOICE_URI.fullmatch(value):
+            raise ValueError("bad_voice")
+        host = urlsplit(value).hostname or ""
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            raise ValueError("bad_voice") from None
+        if not any(address in net for net in LOCAL_NETWORKS if net.version == address.version):
+            raise ValueError("bad_voice")
+    return tuple(sorted(config.items()))

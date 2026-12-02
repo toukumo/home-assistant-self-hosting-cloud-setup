@@ -2,7 +2,8 @@
 
 Home Assistant's own Cloud integration does all the work. This package only
 swaps the login client for one that talks to the self-hosted server, before
-the built-in setup runs. If that swap cannot be made safely, Cloud stays
+the built-in setup runs, and (when configured) answers Cloud voice requests
+with the home's own Wyoming services. If that swap cannot be made safely, Cloud stays
 stopped and a notification explains what to do; stored tokens are untouched.
 
 The HAOS app "Self-hosted Cloud" installs, checks and repairs these files.
@@ -22,6 +23,7 @@ from . import selfhost_guard
 _LOGGER = logging.getLogger(__name__)
 DOMAIN = "cloud"
 NOTIFICATION_ID = "selfhost_cloud_shim"
+VOICE_NOTIFICATION_ID = "selfhost_cloud_voice"
 
 
 def __getattr__(name: str):
@@ -59,14 +61,31 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         return False
     persistent_notification.async_dismiss(hass, NOTIFICATION_ID)
     _turn_off_alexa(hass)
-    await _status(hass, "running", "", restart)
+    voice = selfhost_guard.voice_state
+    if voice.startswith("unavailable:"):
+        _LOGGER.warning("Self-hosted Cloud voice is off (%s)", voice)
+        persistent_notification.async_create(
+            hass,
+            "Cloud speech for your own voice services is off because Home Assistant changed. "
+            "Remote access and login keep working. Update the Self-hosted Cloud app. "
+            f"(code: {voice})\n\n"
+            "Home Assistant이 바뀌어 집 음성 서비스로 가는 Cloud 음성을 껐습니다. "
+            "원격 접속과 로그인은 그대로입니다. Self-hosted Cloud 앱을 업데이트하세요.\n\n"
+            "Home Assistant が変わったため、自宅の音声サービスへの Cloud 音声を止めました。"
+            "リモートアクセスとログインはそのままです。Self-hosted Cloud アプリを更新してください。",
+            title="Self-hosted Cloud",
+            notification_id=VOICE_NOTIFICATION_ID,
+        )
+    else:
+        persistent_notification.async_dismiss(hass, VOICE_NOTIFICATION_ID)
+    await _status(hass, "running", "", restart, voice)
     return True
 
 
-async def _status(hass: HomeAssistant, state: str, reason: str, restart=None) -> None:
+async def _status(hass: HomeAssistant, state: str, reason: str, restart=None, voice: str = "off") -> None:
     try:
         await hass.async_add_executor_job(
-            selfhost_guard.write_status, hass.config.config_dir, state, reason, restart
+            selfhost_guard.write_status, hass.config.config_dir, state, reason, restart, voice
         )
     except OSError as err:
         _LOGGER.warning("Could not record self-hosted Cloud status: %s", err)
