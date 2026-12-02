@@ -20,9 +20,10 @@ Connects the built-in Home Assistant Cloud to your own Cloud server and keeps it
 
 If Cloud was installed by the older "Self-hosted Cloud setup" app, this app shows **Move to this app**.
 It keeps your Cloud login and `configuration.yaml`, keeps the older copy aside, and restarts Home Assistant once.
+If the older copy sends Cloud voice to your own speech services, those settings move too.
 **Undo move** puts the older copy back.
 
-예전 설치 앱으로 Cloud를 넣었다면 **이 앱으로 옮기기**가 보입니다. 로그인과 설정은 그대로이고, **옮기기 되돌리기**로 원래대로 돌릴 수 있습니다.
+예전 설치 앱으로 Cloud를 넣었다면 **이 앱으로 옮기기**가 보입니다. 로그인과 설정은 그대로이고, 집 음성 서비스 설정도 함께 옮겨집니다. **옮기기 되돌리기**로 원래대로 돌릴 수 있습니다.
 
 ## 한국어
 

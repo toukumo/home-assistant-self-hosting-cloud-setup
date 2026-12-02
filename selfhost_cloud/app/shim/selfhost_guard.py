@@ -22,14 +22,18 @@ import tempfile
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
+from . import selfhost_voice
 from .selfhost_login import SUPPORTED_CALLS, LocalCognito, Settings
 
-SHIM_VERSION = "1.0.0"
+SHIM_VERSION = "1.1.0"
 BUILTIN = "homeassistant.components.cloud"
 SETTINGS_DIR = "selfhost"
 SETTINGS_FILE = "cloud.json"
 STATUS_FILE = "shim-status.json"
-OWN_MODULES = frozenset({"__init__", "selfhost_guard", "selfhost_login"})
+OWN_MODULES = frozenset({"__init__", "selfhost_guard", "selfhost_login", "selfhost_voice", "selfhost_voice_bridge"})
+# Outcome of the optional local voice setup in this process: off, on or
+# unavailable:<reason>. Cloud runs either way.
+voice_state = "off"
 ALIAS_SOURCE = (
     '"""Use the built-in Home Assistant Cloud module of the same name."""\n'
     "from .selfhost_guard import alias as _alias\n"
@@ -124,7 +128,32 @@ def load_settings(config_dir: str) -> Settings:
             tls.load_verify_locations(cadata=_read(base / names["ca"], 65536).decode("ascii"))
         except (OSError, ValueError, ssl.SSLError):
             raise ShimError("settings_invalid", "ca") from None
+    try:
+        selfhost_voice.parse(data.get("local_voice"))
+    except ValueError:
+        raise ShimError("settings_invalid", "local_voice") from None
     return Settings(data["url"].rstrip("/"), public_key, tls)
+
+
+def load_voice(config_dir: str) -> dict | None:
+    """The validated local_voice block of cloud.json, or None."""
+    data = json.loads(_read(Path(config_dir) / SETTINGS_DIR / SETTINGS_FILE, 8192))
+    return selfhost_voice.parse(data.get("local_voice"))
+
+
+def setup_voice(config_dir: str) -> str:
+    """Register the local voice handler; never stops Cloud."""
+    try:
+        config = load_voice(config_dir)
+    except (OSError, ValueError):
+        return "unavailable:settings_invalid"
+    if config is None:
+        return "off"
+    try:
+        selfhost_voice.install(config)
+    except selfhost_voice.VoiceUnavailable as err:
+        return f"unavailable:{err.reason}"
+    return "on"
 
 
 def _sdk_sources(skip: str):
@@ -263,10 +292,13 @@ def prepare(config_dir: str, conf: dict | None) -> list[str]:
         # Login is still safe; only translations or platforms may be stale.
         restart = [f"sync_failed:{type(err).__name__}"]
     patch(cognito_auth, settings)
+    global voice_state  # noqa: PLW0603
+    voice_state = setup_voice(config_dir)
     return restart
 
 
-def write_status(config_dir: str, state: str, reason: str = "", restart: list[str] | None = None) -> None:
+def write_status(config_dir: str, state: str, reason: str = "", restart: list[str] | None = None,
+                 voice: str = "off") -> None:
     """Record the outcome for the HAOS app; never contains secrets."""
     from homeassistant.const import __version__  # noqa: PLC0415
 
@@ -284,6 +316,7 @@ def write_status(config_dir: str, state: str, reason: str = "", restart: list[st
         "state": state,
         "reason": reason,
         "restart_needed": restart or [],
+        "voice": voice,
         "updated": datetime.now(UTC).isoformat(timespec="seconds"),
     }
     _write(Path(config_dir) / SETTINGS_DIR / STATUS_FILE, (json.dumps(status, indent=2) + "\n").encode())
