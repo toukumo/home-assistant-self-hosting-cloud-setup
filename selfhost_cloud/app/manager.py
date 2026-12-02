@@ -26,7 +26,7 @@ import time
 
 import yaml
 
-from connection import SERVER_FIELDS, Connection, parse
+from connection import SERVER_FIELDS, Connection, parse, validate
 
 OWN_MODULES = ("__init__.py", "selfhost_guard.py", "selfhost_login.py")
 SETTINGS = ("cloud.json", "jwt-public.pem", "ca.pem")
@@ -180,16 +180,117 @@ class Manager:
         except (OSError, ValueError, Refused):
             return None
 
+    def kind(self) -> str | None:
+        try:
+            return json.loads(read(self.record, 16384)).get("kind", "fresh")
+        except (OSError, ValueError, AttributeError, Refused):
+            return None
+
     def summary(self) -> dict:
         state = self._load()
         try:
             last = json.loads((self.data / "last.json").read_text())
         except (OSError, ValueError):
             last = {}
-        return {"installed": self.installed(), "logged_in": self.logged_in(),
+        installed = self.installed()
+        migration = None
+        if not installed:
+            _, reason = self._previous()
+            migration = {"possible": reason is None, "reason": reason}
+        return {"installed": installed, "kind": self.kind() if installed else None,
+                "logged_in": self.logged_in(), "migration": migration,
                 "shim_version": self.shim_version, "build": self.build,
                 "shim": self.shim_status(), "last": last,
                 "restarts": state.get("restarts", {})}
+
+    # ----- move an older self-hosted copy (47-file custom_components/cloud)
+    def _previous(self) -> tuple[Connection | None, str | None]:
+        """The older copy's connection, or the reason it cannot be moved."""
+        old = self.shim
+        if old.is_symlink() or not (old / "local_auth.py").is_file() or not (old / "selfhost.json").is_file():
+            return None, "no_previous_copy"
+        try:
+            info = json.loads(read(old / "selfhost.json", 16384))
+            if not isinstance(info, dict):
+                return None, "unknown_layout"
+            if info.get("ca") != "/config/selfhost/ca.pem" or info.get("jwt_public") != "/config/selfhost/jwt-public.pem":
+                return None, "unknown_layout"
+            if "local_voice" in info:
+                # Local voice moves with stage 4; until then keep the older copy.
+                return None, "voice_pending"
+            connection = validate(info.get("url"), read(self.selfhost / "ca.pem", 65536),
+                                  read(self.selfhost / "jwt-public.pem", 16384))
+            text = read(self.config / "configuration.yaml").decode("utf-8")
+            documents = list(yaml.compose_all(text, Loader=yaml.BaseLoader))
+        except (OSError, ValueError, UnicodeError, yaml.YAMLError, Refused):
+            return None, "unknown_layout"
+        if len(documents) != 1 or not isinstance(documents[0], yaml.MappingNode):
+            return None, "unknown_layout"
+        blocks = [value for key, value in documents[0].value if getattr(key, "value", None) == "cloud"]
+        if len(blocks) != 1 or not isinstance(blocks[0], yaml.MappingNode):
+            return None, "unknown_layout"
+        cloud = {getattr(k, "value", None): getattr(v, "value", None) for k, v in blocks[0].value}
+        if cloud.get("mode") != "development" or cloud.get("api_server") != connection.host:
+            return None, "unknown_layout"
+        return connection, None
+
+    def migrate(self) -> dict:
+        """Replace the older copy with the shim; login and configuration.yaml stay."""
+        if not self.lock.acquire(blocking=False):
+            raise Refused("busy")
+        try:
+            if self.installed():
+                raise Refused("already_installed")
+            connection, reason = self._previous()
+            if reason:
+                raise Refused(reason)
+            current = read(self.config / "configuration.yaml")
+            if self.journal.exists():
+                self._archive_journal("previous")
+            self._write_record(connection, current, current, kind="migrated")
+            (self.journal / "previous").mkdir()
+            os.rename(self.shim, self.journal / "previous/cloud")
+            with tempfile.TemporaryDirectory(dir=self.config, prefix=".selfhost-stage-") as tmp:
+                shutil.copytree(self.bundle, Path(tmp) / "cloud", ignore=shutil.ignore_patterns("__pycache__"))
+                os.rename(Path(tmp) / "cloud", self.shim)
+            write(self.selfhost / "cloud.json", connection.settings())
+            try:
+                self.supervisor.check_config()
+            except Exception:  # noqa: BLE001
+                self._undo_files()
+                self._event("migration_failed_restored")
+                raise Refused("check_failed") from None
+            self._event("migrated_restarting")
+            self.supervisor.restart_core()
+            return self._event("migrated")
+        finally:
+            self.lock.release()
+
+    def undo(self) -> dict:
+        """Put the older copy back; the Cloud login is shared and stays."""
+        if not self.lock.acquire(blocking=False):
+            raise Refused("busy")
+        try:
+            if self.kind() != "migrated" or not (self.journal / "previous/cloud").is_dir():
+                raise Refused("nothing_to_undo")
+            self._undo_files()
+            self.supervisor.check_config()
+            self.supervisor.restart_core()
+            return self._event("undone_restarting")
+        finally:
+            self.lock.release()
+
+    def _undo_files(self) -> None:
+        keep = self.journal / f"undone-{int(time.time())}"
+        keep.mkdir()
+        if self.shim.exists():
+            os.rename(self.shim, keep / "cloud")
+        os.rename(self.journal / "previous/cloud", self.shim)
+        os.rmdir(self.journal / "previous")
+        for name in ("cloud.json", "shim-status.json"):
+            if (self.selfhost / name).exists():
+                os.rename(self.selfhost / name, keep / name)
+        os.rename(self.record, keep / "install.json")
 
     # ----- install / remove
     def install(self, data: bytes) -> dict:
@@ -224,13 +325,13 @@ class Manager:
         finally:
             self.lock.release()
 
-    def _write_record(self, connection: Connection, original: bytes, new: bytes) -> None:
+    def _write_record(self, connection: Connection, original: bytes, new: bytes, kind: str = "fresh") -> None:
         self.journal.mkdir(mode=0o700, exist_ok=True)
         write(self.journal / "configuration.yaml.original", original)
         for name, value in zip(SETTINGS, (connection.settings(), connection.jwt_public, connection.ca)):
             write(self.journal / "settings" / name, value)
         write(self.record, (json.dumps({
-            "schema": 1, "app": self.app_version, "shim": self.shim_version,
+            "schema": 1, "kind": kind, "app": self.app_version, "shim": self.shim_version,
             "original_sha256": sha256(original), "installed_sha256": sha256(new),
             "server": connection.url, "installed_at": now()}, indent=2) + "\n").encode())
 
@@ -269,6 +370,8 @@ class Manager:
         try:
             if not self.installed():
                 raise Refused("not_installed")
+            if self.kind() == "migrated":
+                raise Refused("use_undo")
             if self.logged_in():
                 raise Refused("logged_in")
             record = json.loads(read(self.record))
