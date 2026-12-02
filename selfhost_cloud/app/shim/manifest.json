@@ -24,13 +24,7 @@
     "snitun",
     "homeassistant.components.cloud"
   ],
-  "preview_features": {
-    "stt_v2": {
-      "feedback_url": "https://forms.gle/Juf2vsxJHUX5y6Ev5",
-      "learn_more_url": "https://support.nabucasa.com/hc/en-us/articles/29718084245149-Speech-to-text-STT"
-    }
-  },
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.1.1"
+  "version": "1.2.0"
 }
