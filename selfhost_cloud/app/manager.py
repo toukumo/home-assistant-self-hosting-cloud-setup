@@ -69,6 +69,13 @@ MESSAGES = {
         "Home Assistant が約 15 分間 Cloud サーバーに接続できていないため、リモートアクセス・音声・バックアップが"
         "使えない場合があります。Home Assistant 側で変更することはありません。続く場合はサーバー管理者に"
         "連絡してください。接続が戻るとこの通知は自動で消えます。"),
+    "server_update_needed": (
+        "This Home Assistant expects Cloud services your server does not offer yet, so Cloud cannot connect. "
+        "Nothing needs changing in Home Assistant; ask your server administrator to update the server.",
+        "이 Home Assistant가 기대하는 Cloud 서비스를 서버가 아직 제공하지 않아 Cloud에 연결할 수 없습니다. "
+        "Home Assistant에서 바꿀 것은 없습니다. 서버 관리자에게 서버 업데이트를 요청하세요.",
+        "この Home Assistant が必要とする Cloud サービスをサーバーがまだ提供していないため、Cloud に接続できません。"
+        "Home Assistant 側で変更することはありません。サーバー管理者にサーバーの更新を依頼してください。"),
     "needs_repair": (
         "Self-hosted Cloud needs attention. Open the app and press Repair.",
         "Self-hosted Cloud에 확인이 필요합니다. 앱을 열고 복구를 누르세요.",
@@ -585,6 +592,13 @@ class Manager:
             if status.get("restart_needed") and status.get("updated", "") > last:
                 return self._restart_once(state, version, "shim_request", status["restart_needed"])
             if status.get("state") == "running":
+                missing = status.get("server_missing")
+                if isinstance(missing, list) and missing:
+                    # The SDK rejects the server's whole service list; only a
+                    # server update fixes this, so nothing restarts here.
+                    reason = ",".join(str(name) for name in missing)[:200]
+                    self._notify(state, "server_update_needed", reason)
+                    return self._event("server_update_needed", reason=reason)
                 if self._offline(status):
                     state["offline"] = state.get("offline", 0) + 1
                     self._save(state)

@@ -19,7 +19,7 @@ from datetime import timedelta
 
 from homeassistant.components import cloud as _builtin, persistent_notification
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
 from . import selfhost_guard
@@ -114,10 +114,22 @@ def _track_connection(hass: HomeAssistant) -> None:
                 values[key] = None
         return values
 
+    checked = {}
+
+    def collect() -> dict:
+        values = facts()
+        if "server" not in checked:
+            missing = selfhost_guard.server_missing_actions(hass.config.config_dir)
+            if missing is not None:
+                checked["server"] = missing
+        if "server" in checked:
+            values["server_missing"] = checked["server"]
+        return values
+
     async def record(*_args) -> None:
         try:
             await hass.async_add_executor_job(
-                lambda: selfhost_guard.update_status(hass.config.config_dir, **facts()))
+                lambda: selfhost_guard.update_status(hass.config.config_dir, **collect()))
         except OSError as err:
             _LOGGER.debug("Could not record Cloud connection state: %s", err)
 
@@ -126,6 +138,8 @@ def _track_connection(hass: HomeAssistant) -> None:
     except AttributeError:
         pass
     async_track_time_interval(hass, record, timedelta(minutes=5))
+    # First look once Cloud has had time to connect after a start.
+    async_call_later(hass, 120, record)
 
 
 def _app_installed(config_dir: str) -> bool:

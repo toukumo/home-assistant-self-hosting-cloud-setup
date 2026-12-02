@@ -25,7 +25,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_public_key
 from . import selfhost_voice
 from .selfhost_login import SUPPORTED_CALLS, LocalCognito, Settings
 
-SHIM_VERSION = "1.2.0"
+SHIM_VERSION = "1.3.0"
 BUILTIN = "homeassistant.components.cloud"
 SETTINGS_DIR = "selfhost"
 SETTINGS_FILE = "cloud.json"
@@ -317,6 +317,31 @@ def prepare(config_dir: str, conf: dict | None) -> list[str]:
     global voice_state  # noqa: PLW0603
     voice_state = setup_voice(config_dir)
     return restart
+
+
+def server_missing_actions(config_dir: str, timeout: float = 10.0) -> list[str] | None:
+    """SDK discovery actions the server does not list, or None if unknown.
+
+    hass-nabucasa rejects the whole discovery document when one action it
+    knows is missing, which stops IoT, remote access and backups together.
+    """
+    import typing  # noqa: PLC0415
+    import urllib.request  # noqa: PLC0415
+
+    try:
+        from hass_nabucasa import service_discovery  # noqa: PLC0415
+
+        wanted = set(typing.get_args(service_discovery.ServiceDiscoveryAction))
+        settings = load_settings(config_dir)
+        request = urllib.request.Request(settings.url + "/.well-known/service-discovery",
+                                         headers={"Accept": "application/json"})
+        with urllib.request.urlopen(request, context=settings.tls, timeout=timeout) as response:
+            actions = json.loads(response.read(262144)).get("actions")
+    except Exception:  # noqa: BLE001 - unknown is not a finding
+        return None
+    if not wanted or not isinstance(actions, dict):
+        return None
+    return sorted(wanted - set(actions))
 
 
 def update_status(config_dir: str, **fields) -> None:
