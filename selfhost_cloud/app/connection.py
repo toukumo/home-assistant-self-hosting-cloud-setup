@@ -74,22 +74,27 @@ def parse(data: bytes) -> Connection:
         info = json.loads(files["selfhost.json"], object_pairs_hook=_unique)
     except (UnicodeError, json.JSONDecodeError):
         raise ValueError("not_connection_file") from None
-    url = info.get("url") if isinstance(info, dict) else None
+    connection = validate(info.get("url") if isinstance(info, dict) else None,
+                          files["ca.pem"], files["jwt-public.pem"])
+    # The server writes the same block; a different one means a hand-edited file.
+    if files["configuration-fragment.yaml"].decode("utf-8", "replace") != connection.fragment():
+        raise ValueError("fragment_mismatch")
+    return connection
+
+
+def validate(url, ca_pem: bytes, jwt_pem: bytes) -> Connection:
+    """Check the server address and public keys; raise ValueError(reason)."""
     if not isinstance(url, str) or not url.startswith("https://") or not HOST.fullmatch(url[8:]):
         raise ValueError("bad_server_address")
     host = url[8:]
     if host.split("/")[0].rsplit(".", 1)[-1] in {"test", "local", "localhost", "invalid", "example"}:
         raise ValueError("bad_server_address")
-    connection = Connection(url, host, files["ca.pem"], files["jwt-public.pem"])
-    # The server writes the same block; a different one means a hand-edited file.
-    if files["configuration-fragment.yaml"].decode("utf-8", "replace") != connection.fragment():
-        raise ValueError("fragment_mismatch")
     try:
-        ca = x509.load_pem_x509_certificate(connection.ca)
+        ca = x509.load_pem_x509_certificate(ca_pem)
         is_ca = ca.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
-        key = load_pem_public_key(connection.jwt_public)
+        key = load_pem_public_key(jwt_pem)
     except (ValueError, x509.ExtensionNotFound):
         raise ValueError("bad_keys") from None
     if not is_ca or not isinstance(key, rsa.RSAPublicKey) or key.key_size < 2048:
         raise ValueError("bad_keys")
-    return connection
+    return Connection(url, host, ca_pem, jwt_pem)

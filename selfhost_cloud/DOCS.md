@@ -16,6 +16,14 @@ Connects the built-in Home Assistant Cloud to your own Cloud server and keeps it
 
 **Disconnect** restores your original `configuration.yaml`. It is available before you sign in to Cloud.
 
+## Already using the older setup app?
+
+If Cloud was installed by the older "Self-hosted Cloud setup" app, this app shows **Move to this app**.
+It keeps your Cloud login and `configuration.yaml`, keeps the older copy aside, and restarts Home Assistant once.
+**Undo move** puts the older copy back.
+
+예전 설치 앱으로 Cloud를 넣었다면 **이 앱으로 옮기기**가 보입니다. 로그인과 설정은 그대로이고, **옮기기 되돌리기**로 원래대로 돌릴 수 있습니다.
+
 ## 한국어
 
 1. 앱을 시작하고 사이드바에서 엽니다.
