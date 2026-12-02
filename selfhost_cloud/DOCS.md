@@ -14,6 +14,13 @@ Connects the built-in Home Assistant Cloud to your own Cloud server and keeps it
 - Every five minutes it checks those files and the Cloud status, puts back anything missing and restarts Home Assistant at most once per update.
 - If Home Assistant changes in a way the app does not know yet, Cloud stays stopped so your login is safe, and a notification asks you to update this app.
 
+## Voice services (optional)
+
+Cloud speech-to-text and text-to-speech can run on your own Wyoming services.
+Under **Voice services** enter `tcp://IP:port` for STT and TTS (and optionally Japanese TTS) on your home network, press **Check** to see that each answers, then **Save voice services**. Home Assistant restarts once. Leave all fields empty and save to turn it off.
+
+음성 서비스(선택): 집 네트워크의 Wyoming STT·TTS 주소(`tcp://IP:포트`)를 넣고 **확인** → **음성 서비스 저장**을 누르면 Home Assistant가 한 번 재시작되고 Cloud 음성이 그 서비스를 씁니다. 모두 비우고 저장하면 끕니다.
+
 **Disconnect** restores your original `configuration.yaml`. It is available before you sign in to Cloud.
 
 ## Already using the older setup app?

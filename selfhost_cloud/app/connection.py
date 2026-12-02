@@ -23,6 +23,7 @@ SERVER_FIELDS = ("api_server", "relayer_server", "account_link_server", "remotes
 LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 HOST = re.compile(rf"(?:{LABEL}\.)+[a-z]{{2,63}}(?:/[A-Za-z0-9._~-]+)*")
 MAX_FILE = 8192
+PROBE_LOOPBACK = False  # tests only: loopback in the app is not Home Assistant's host
 
 
 VOICE_KEYS = (frozenset({"stt", "tts"}), frozenset({"stt", "tts", "tts_ja"}))
@@ -110,6 +111,45 @@ def validate(url, ca_pem: bytes, jwt_pem: bytes) -> Connection:
     if not is_ca or not isinstance(key, rsa.RSAPublicKey) or key.key_size < 2048:
         raise ValueError("bad_keys")
     return Connection(url, host, ca_pem, jwt_pem)
+
+
+def probe_voice(uri: str, kind: str, timeout: float = 3.0) -> str:
+    """Ask a Wyoming service to describe itself: ok, wrong_service or unreachable.
+
+    Proves reachability and the advertised capability only; no audio is sent.
+    """
+    import socket  # noqa: PLC0415
+
+    local_voice({"stt": uri, "tts": uri})  # same address rules; raises ValueError
+    parts = urlsplit(uri)
+    if ipaddress.ip_address(parts.hostname).is_loopback and not PROBE_LOOPBACK:
+        # Loopback means Home Assistant's own host; this app has its own network.
+        return "cannot_check_loopback"
+    try:
+        with socket.create_connection((parts.hostname, parts.port), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            sock.sendall(b'{"type": "describe"}\n')
+            stream = sock.makefile("rb")
+            line = stream.readline(1024 * 1024 + 1)
+            header = json.loads(line or b"null")
+            if not isinstance(header, dict) or header.get("type") != "info":
+                return "wrong_service"
+            data = header.get("data") if isinstance(header.get("data"), dict) else {}
+            length = header.get("data_length") or 0
+            if type(length) is not int or length < 0:
+                return "wrong_service"
+            if length > 1024 * 1024:
+                return "ok"  # A Wyoming service; its catalogue is just too large to read here.
+            if length:
+                extra = json.loads(stream.read(length))
+                if isinstance(extra, dict):
+                    data = {**data, **extra}
+    except OSError:
+        return "unreachable"
+    except (ValueError, UnicodeError, RecursionError):
+        return "wrong_service"
+    programs = data.get("asr" if kind == "stt" else "tts")
+    return "ok" if isinstance(programs, list) and programs else "wrong_service"
 
 
 def local_voice(config) -> tuple:

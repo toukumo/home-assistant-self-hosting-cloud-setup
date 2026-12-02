@@ -22,6 +22,8 @@ TTS_JA_URI = os.environ.get("CLOUD_TTS_JA_URI", TTS_URI)
 RELAY_PROVIDER = None
 LANGUAGES = {"ko-KR": "ko", "ja-JP": "ja"}
 MAX_AUDIO = 8 * 1024 ** 2
+# Relayed STT audio: base64 plus the JSON envelope stays under 4 MiB.
+RELAY_STT_LIMIT = 3 * 1024 ** 2 - 64 * 1024
 
 
 def relay_response(result):
@@ -313,6 +315,10 @@ async def stt(request):
     else:
         raise web.HTTPBadRequest(text="A WAV, OGG or negotiated native PCM stream is required")
     if RELAY_PROVIDER is not None:
+        # The relay sends the body as one base64 IoT message. Stock HA reads
+        # IoT messages up to 4 MiB; a larger one would drop the whole link.
+        if len(content) > RELAY_STT_LIMIT:
+            raise web.HTTPRequestEntityTooLarge(max_size=RELAY_STT_LIMIT, actual_size=len(content))
         payload = {"operation": "stt", "body": base64.b64encode(content).decode(),
                    "language": request.query.get("language")}
         if demuxer == "s16le":
