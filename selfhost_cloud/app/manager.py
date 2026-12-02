@@ -1,0 +1,431 @@
+"""Install, watch and repair the thin Cloud shim in a Home Assistant config.
+
+Layout in the HA config directory:
+  custom_components/cloud/   the shim (code from this app, assets kept by the shim)
+  selfhost/                  cloud.json, jwt-public.pem, ca.pem, shim-status.json
+  .selfhost-cloud/           install record, original configuration.yaml,
+                             copies of the settings, removed or failed installs
+
+Rules: never touch an existing Cloud login, never edit a configuration.yaml
+that changed after install, restart Core at most once per Core version and
+shim build, and leave Core running whenever something is uncertain.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import tempfile
+import threading
+import time
+
+import yaml
+
+from connection import SERVER_FIELDS, Connection, parse
+
+OWN_MODULES = ("__init__.py", "selfhost_guard.py", "selfhost_login.py")
+SETTINGS = ("cloud.json", "jwt-public.pem", "ca.pem")
+NOTIFICATION_ID = "selfhost_cloud_app"
+# Shim refusals the app cannot fix by rewriting files.
+NEEDS_UPDATE = {"patch_point_missing", "patch_point_changed", "sdk_uses_aws"}
+NEEDS_CONFIG = {"cloud_mode", "api_server_mismatch"}
+
+
+class Refused(Exception):
+    """The request was refused before anything changed; reason is a stable code."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def read(path: Path, limit: int = 1024 * 1024) -> bytes:
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+            raise Refused("unsafe_file")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            return stream.read(limit + 1)
+    finally:
+        os.close(fd)
+
+
+def write(path: Path, data: bytes, like: Path | None = None) -> None:
+    """Atomic replace; keeps mode and owner of `like` (the file replaced)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".selfhost-")
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if like is not None and like.exists():
+            info = like.stat()
+            os.chmod(temporary, stat.S_IMODE(info.st_mode))
+            if (info.st_uid, info.st_gid) != (os.geteuid(), os.getegid()):
+                os.chown(temporary, info.st_uid, info.st_gid)
+        else:
+            os.chmod(temporary, 0o644)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def append_cloud(text: str, fragment: str) -> str:
+    """Append the cloud: block to a configuration.yaml that has none."""
+    def root(source):
+        try:
+            documents = list(yaml.compose_all(source, Loader=yaml.BaseLoader))
+        except (yaml.YAMLError, RecursionError):
+            raise Refused("configuration_unreadable") from None
+        if len(documents) != 1 or not isinstance(documents[0], yaml.MappingNode):
+            raise Refused("configuration_unreadable")
+        return documents[0]
+
+    keys = []
+    for key, _ in root(text).value:
+        if not isinstance(key, yaml.ScalarNode) or key.value == "<<":
+            raise Refused("configuration_unreadable")
+        keys.append(key.value)
+    if "cloud" in keys:
+        raise Refused("cloud_configured")
+    if len(keys) != len(set(keys)):
+        raise Refused("configuration_unreadable")
+    new = text.rstrip() + "\n\n" + fragment
+    blocks = [value for key, value in root(new).value if key.value == "cloud"]
+    if len(blocks) != 1 or not isinstance(blocks[0], yaml.MappingNode) or [
+            k.value for k, _ in blocks[0].value] != ["mode", *SERVER_FIELDS]:
+        raise Refused("configuration_unreadable")
+    return new
+
+
+class Manager:
+    def __init__(self, config: Path, bundle: Path, data: Path, supervisor, app_version: str = "dev") -> None:
+        self.config, self.bundle, self.data = Path(config), Path(bundle), Path(data)
+        self.supervisor, self.app_version = supervisor, app_version
+        self.lock = threading.Lock()
+        self.shim = self.config / "custom_components/cloud"
+        self.selfhost = self.config / "selfhost"
+        self.journal = self.config / ".selfhost-cloud"
+        self.record = self.journal / "install.json"
+        manifest = json.loads((self.bundle / "manifest.json").read_text())
+        self.shim_version = manifest["version"]
+        digest = hashlib.sha256()
+        for name in (*OWN_MODULES, "manifest.json"):
+            digest.update(name.encode() + b"\0" + (self.bundle / name).read_bytes())
+        self.build = digest.hexdigest()[:12]
+
+    # ----- persistent app state (/data)
+    def _load(self) -> dict:
+        try:
+            return json.loads((self.data / "watch.json").read_text())
+        except (OSError, ValueError):
+            return {"restarts": {}, "notified": {}}
+
+    def _save(self, state: dict) -> None:
+        write(self.data / "watch.json", json.dumps(state, indent=2).encode())
+
+    def _event(self, state: str, **extra) -> dict:
+        event = {"state": state, "at": now(), **extra}
+        write(self.data / "last.json", json.dumps(event).encode())
+        return event
+
+    # ----- facts about the HA config
+    def installed(self) -> bool:
+        return self.record.is_file()
+
+    def logged_in(self) -> bool:
+        return (self.config / ".cloud/development_auth.json").exists()
+
+    def existing_cloud(self) -> str | None:
+        """Reason install must not proceed, or None."""
+        if (self.config / ".selfhost-fresh-install-lock").exists():
+            return "previous_setup_app"
+        if self.shim.exists() or self.shim.is_symlink():
+            return "custom_cloud_exists"
+        if self.selfhost.exists() or self.selfhost.is_symlink():
+            return "custom_cloud_exists"
+        cloud_dir = self.config / ".cloud"
+        if cloud_dir.is_symlink() or (cloud_dir.is_dir() and any(cloud_dir.iterdir())):
+            return "cloud_login_exists"
+        try:
+            prefs = json.loads(read(self.config / ".storage/cloud"))
+            if (prefs.get("data") or {}).get("username"):
+                return "cloud_login_exists"
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, AttributeError, Refused):
+            return "cloud_login_exists"
+        return None
+
+    def shim_status(self) -> dict | None:
+        try:
+            status = json.loads(read(self.selfhost / "shim-status.json", 16384))
+            return status if isinstance(status, dict) else None
+        except (OSError, ValueError, Refused):
+            return None
+
+    def summary(self) -> dict:
+        state = self._load()
+        try:
+            last = json.loads((self.data / "last.json").read_text())
+        except (OSError, ValueError):
+            last = {}
+        return {"installed": self.installed(), "logged_in": self.logged_in(),
+                "shim_version": self.shim_version, "build": self.build,
+                "shim": self.shim_status(), "last": last,
+                "restarts": state.get("restarts", {})}
+
+    # ----- install / remove
+    def install(self, data: bytes) -> dict:
+        if not self.lock.acquire(blocking=False):
+            raise Refused("busy")
+        try:
+            connection = parse(data) if isinstance(data, bytes) else parse(json.dumps(data).encode())
+            if self.installed():
+                raise Refused("already_installed")
+            if reason := self.existing_cloud():
+                raise Refused(reason)
+            path = self.config / "configuration.yaml"
+            original = read(path)
+            new = append_cloud(original.decode("utf-8"), connection.fragment()).encode("utf-8")
+            if self.journal.exists():
+                self._archive_journal("previous")
+            self._write_record(connection, original, new)
+            self._publish(connection)
+            if read(path) != original:
+                self._rollback(new, "configuration_changed")
+                raise Refused("configuration_changed")
+            write(path, new, like=path)
+            try:
+                self.supervisor.check_config()
+            except Exception:  # noqa: BLE001 - restore and keep Core running
+                self._rollback(new, "check_failed")
+                self._event("install_failed_restored")
+                raise Refused("check_failed") from None
+            self._event("installed_restarting")
+            self.supervisor.restart_core()
+            return self._event("installed_login_next")
+        finally:
+            self.lock.release()
+
+    def _write_record(self, connection: Connection, original: bytes, new: bytes) -> None:
+        self.journal.mkdir(mode=0o700, exist_ok=True)
+        write(self.journal / "configuration.yaml.original", original)
+        for name, value in zip(SETTINGS, (connection.settings(), connection.jwt_public, connection.ca)):
+            write(self.journal / "settings" / name, value)
+        write(self.record, (json.dumps({
+            "schema": 1, "app": self.app_version, "shim": self.shim_version,
+            "original_sha256": sha256(original), "installed_sha256": sha256(new),
+            "server": connection.url, "installed_at": now()}, indent=2) + "\n").encode())
+
+    def _publish(self, connection: Connection) -> None:
+        with tempfile.TemporaryDirectory(dir=self.config, prefix=".selfhost-stage-") as tmp:
+            staged = Path(tmp) / "cloud"
+            shutil.copytree(self.bundle, staged, ignore=shutil.ignore_patterns("__pycache__"))
+            settings = Path(tmp) / "selfhost"
+            settings.mkdir()
+            for name in SETTINGS:
+                shutil.copyfile(self.journal / "settings" / name, settings / name)
+            (self.config / "custom_components").mkdir(exist_ok=True)
+            os.rename(staged, self.shim)
+            os.rename(settings, self.selfhost)
+
+    def _archive_journal(self, label: str) -> Path:
+        target = self.config / f".selfhost-cloud-{label}-{int(time.time())}"
+        os.rename(self.journal, target)
+        return target
+
+    def _rollback(self, new: bytes, label: str) -> None:
+        path = self.config / "configuration.yaml"
+        original = read(self.journal / "configuration.yaml.original")
+        if read(path) == new:
+            write(path, original, like=path)
+        keep = self.journal / f"{label}-{int(time.time())}"
+        keep.mkdir()
+        for source in (self.shim, self.selfhost):
+            if source.exists():
+                os.rename(source, keep / source.name)
+        os.rename(self.record, keep / "install.json")
+
+    def remove(self) -> dict:
+        if not self.lock.acquire(blocking=False):
+            raise Refused("busy")
+        try:
+            if not self.installed():
+                raise Refused("not_installed")
+            if self.logged_in():
+                raise Refused("logged_in")
+            record = json.loads(read(self.record))
+            path = self.config / "configuration.yaml"
+            current = sha256(read(path))
+            if current not in (record["installed_sha256"], record["original_sha256"]):
+                raise Refused("configuration_changed")
+            keep = self.journal / f"removed-{int(time.time())}"
+            keep.mkdir()
+            if current == record["installed_sha256"]:
+                write(path, read(self.journal / "configuration.yaml.original"), like=path)
+            for source in (self.shim, self.selfhost):
+                if source.exists():
+                    os.rename(source, keep / source.name)
+            os.rename(self.record, keep / "install.json")
+            self.supervisor.check_config()
+            self.supervisor.restart_core()
+            return self._event("removed_restarting")
+        finally:
+            self.lock.release()
+
+    # ----- watch and repair
+    def ensure_files(self) -> list[str]:
+        """Put back what the app owns; the shim keeps aliases and assets."""
+        changed = []
+        if self.shim.is_symlink() or self.selfhost.is_symlink():
+            raise Refused("unsafe_file")
+        if not self.shim.is_dir():
+            shutil.copytree(self.bundle, self.shim, ignore=shutil.ignore_patterns("__pycache__"))
+            changed.append("custom_components/cloud")
+        for name in OWN_MODULES:
+            target, source = self.shim / name, (self.bundle / name).read_bytes()
+            if not target.is_file() or target.read_bytes() != source:
+                write(target, source)
+                changed.append(name)
+        manifest = self.shim / "manifest.json"
+        try:
+            current = json.loads(manifest.read_text()).get("version")
+        except (OSError, ValueError, AttributeError):
+            current = None
+        if current != self.shim_version:
+            write(manifest, (self.bundle / "manifest.json").read_bytes())
+            changed.append("manifest.json")
+        alias = (self.bundle / "tts.py").read_bytes()
+        for path in self.shim.glob("*.py"):
+            if path.name not in OWN_MODULES and path.read_bytes() != alias:
+                write(path, alias)
+                changed.append(path.name)
+        for name in SETTINGS:
+            target, source = self.selfhost / name, read(self.journal / "settings" / name)
+            if not target.is_file() or target.read_bytes() != source:
+                write(target, source)
+                changed.append(f"selfhost/{name}")
+        return changed
+
+    def tick(self) -> dict:
+        """One watch pass; called every few minutes."""
+        if not self.lock.acquire(blocking=False):
+            return {"state": "busy"}
+        try:
+            if not self.installed():
+                return self._event("not_installed")
+            if not self.supervisor.core_running():
+                return self._event("core_not_running")
+            version = self.supervisor.core_version()
+            state = self._load()
+            changed = self.ensure_files()
+            status = self.shim_status()
+            if changed:
+                return self._restart_once(state, version, "files", changed)
+            if not status or status.get("core") != version or status.get("shim") != self.shim_version:
+                # The shim has not run on this Core yet; give it one more pass.
+                seen = state.setdefault("waiting", {})
+                key = f"{version}:{self.build}"
+                seen[key] = seen.get(key, 0) + 1
+                self._save(state)
+                if seen[key] >= 3:
+                    self._notify(state, "shim_not_loaded")
+                    return self._event("shim_not_loaded")
+                return self._event("waiting_for_shim")
+            if status.get("state") == "failed_closed":
+                reason = status.get("reason", "")
+                kind = ("needs_update" if reason in NEEDS_UPDATE else
+                        "needs_config" if reason in NEEDS_CONFIG else "needs_repair")
+                self._notify(state, kind, reason)
+                return self._event(kind, reason=reason)
+            last = state.get("last_restart", "")
+            if status.get("restart_needed") and status.get("updated", "") > last:
+                return self._restart_once(state, version, "shim_request", status["restart_needed"])
+            if status.get("state") == "running":
+                if state.get("notified"):
+                    state["notified"] = {}
+                    self._save(state)
+                    self._safe(self.supervisor.dismiss, NOTIFICATION_ID)
+                return self._event("ok")
+            return self._event("unknown_shim_state", shim=status.get("state"))
+        finally:
+            self.lock.release()
+
+    def repair(self) -> dict:
+        """User pressed Repair: put files back and restart once more."""
+        if not self.lock.acquire(blocking=False):
+            raise Refused("busy")
+        try:
+            if not self.installed():
+                raise Refused("not_installed")
+            changed = self.ensure_files()
+            state = self._load()
+            state["notified"] = {}
+            return self._restart_once(state, self.supervisor.core_version(), "manual", changed, manual=True)
+        finally:
+            self.lock.release()
+
+    def _restart_once(self, state: dict, version: str, why: str, detail, manual: bool = False) -> dict:
+        key = f"{version}:{self.build}"
+        restarts = state.setdefault("restarts", {})
+        if restarts.get(key, 0) >= 1 and not manual:
+            self._notify(state, "repair_limit", why)
+            return self._event("repair_limit", why=why)
+        if self.supervisor.busy():
+            return self._event("restart_deferred_busy", why=why)
+        try:
+            self.supervisor.check_config()
+        except Exception:  # noqa: BLE001
+            self._notify(state, "check_failed", why)
+            return self._event("check_failed", why=why)
+        restarts[key] = restarts.get(key, 0) + 1
+        state["last_restart"] = now()
+        self._save(state)
+        self.supervisor.restart_core()
+        return self._event("restarted", why=why, detail=detail)
+
+    def _notify(self, state: dict, kind: str, reason: str = "") -> None:
+        notified = state.setdefault("notified", {})
+        if notified.get(kind) == reason:
+            return
+        notified[kind] = reason
+        self._save(state)
+        messages = {
+            "needs_update": ("Cloud is stopped to keep your login safe because Home Assistant changed. "
+                             "Update the Self-hosted Cloud app; it will repair Cloud by itself.",
+                             "Home Assistant이 바뀌어 로그인을 보호하려고 Cloud를 멈췄습니다. "
+                             "Self-hosted Cloud 앱을 업데이트하면 스스로 복구합니다."),
+            "needs_config": ("The cloud: section of configuration.yaml no longer matches the server. "
+                             "Open the Self-hosted Cloud app for details.",
+                             "configuration.yaml의 cloud: 설정이 서버와 맞지 않습니다. "
+                             "Self-hosted Cloud 앱에서 자세한 내용을 확인하세요."),
+        }
+        default = ("Self-hosted Cloud needs attention. Open the app and press Repair.",
+                   "Self-hosted Cloud에 확인이 필요합니다. 앱을 열고 복구를 누르세요.")
+        english, korean = messages.get(kind, default)
+        self._safe(self.supervisor.notify, "Self-hosted Cloud",
+                   f"{english}\n\n{korean}\n\n(code: {kind}{':' + reason if reason else ''})", NOTIFICATION_ID)
+
+    @staticmethod
+    def _safe(call, *args) -> None:
+        try:
+            call(*args)
+        except Exception:  # noqa: BLE001 - notifications are best effort
+            pass
