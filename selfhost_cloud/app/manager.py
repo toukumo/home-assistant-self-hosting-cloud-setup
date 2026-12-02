@@ -203,7 +203,70 @@ class Manager:
                 "logged_in": self.logged_in(), "migration": migration,
                 "shim_version": self.shim_version, "build": self.build,
                 "shim": self.shim_status(), "last": last,
+                "voice": self.voice() if installed else None,
                 "restarts": state.get("restarts", {})}
+
+    # ----- local voice (Wyoming STT/TTS the shim uses for Cloud voice)
+    def voice(self) -> dict | None:
+        try:
+            value = json.loads(read(self.journal / "settings/cloud.json", 8192)).get("local_voice")
+            return value if isinstance(value, dict) else None
+        except (OSError, ValueError, AttributeError, Refused):
+            return None
+
+    def set_voice(self, config) -> dict:
+        """Change or clear local_voice; Core restarts once (manual action)."""
+        if not self.lock.acquire(blocking=False):
+            raise Refused("busy")
+        try:
+            if not self.installed():
+                raise Refused("not_installed")
+            if self.supervisor.busy():
+                # The shim reads voice settings at start; never save without the restart.
+                raise Refused("busy_backup")
+            if config:
+                try:
+                    voice = dict(local_voice(config))
+                except ValueError:
+                    raise Refused("bad_voice") from None
+            else:
+                voice = None
+            stored = self.journal / "settings/cloud.json"
+            before = read(stored, 8192)
+            data = json.loads(before)
+            if data.get("local_voice") == voice:
+                return self._event("voice_unchanged")
+            if voice:
+                data["local_voice"] = voice
+            else:
+                data.pop("local_voice", None)
+            after = (json.dumps(data, indent=2) + "\n").encode()
+            live = self.selfhost / "cloud.json"
+            live_before = read(live, 8192) if live.is_file() else None
+            try:
+                self.supervisor.check_config()
+            except Exception:  # noqa: BLE001 - nothing written yet
+                raise Refused("check_failed") from None
+
+            def put_back() -> None:
+                write(stored, before)
+                if live_before is not None:
+                    write(live, live_before)
+
+            # Saved settings and the restart that loads them go together.
+            try:
+                write(stored, after)
+                write(live, after)
+                self.supervisor.restart_core()
+            except Exception:  # noqa: BLE001
+                put_back()
+                raise Refused("restart_failed") from None
+            state = self._load()
+            state["last_restart"] = now()
+            self._save(state)
+            return self._event("voice_saved_restarting")
+        finally:
+            self.lock.release()
 
     # ----- move an older self-hosted copy (47-file custom_components/cloud)
     def _previous(self) -> tuple[Connection | None, str | None]:
