@@ -20,7 +20,8 @@ class Supervisor:
         self.base = base
         self.token = token if token is not None else os.environ.get("SUPERVISOR_TOKEN", "")
 
-    def _call(self, path: str, method: str = "GET", body: dict | None = None, timeout: int = 120):
+    def _call(self, path: str, method: str = "GET", body: dict | None = None, timeout: int = 120,
+              limit: int = 1024 * 1024, missing_ok: bool = False):
         if not self.token:
             raise SupervisorError("Supervisor token unavailable")
         data = None if body is None else json.dumps(body).encode()
@@ -30,9 +31,16 @@ class Supervisor:
         )
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
-                raw = response.read(1024 * 1024)
+                raw = response.read(limit + 1)
+        except urllib.error.HTTPError as err:
+            err.close()
+            if missing_ok and err.code == 404:
+                return None
+            raise SupervisorError(f"{method} {path} failed ({err.code})") from None
         except (OSError, urllib.error.URLError) as err:
             raise SupervisorError(f"{method} {path} failed") from err
+        if len(raw) > limit:
+            raise SupervisorError(f"{method} {path} returned too much data")
         try:
             return json.loads(raw) if raw else {}
         except ValueError:
@@ -45,14 +53,30 @@ class Supervisor:
             raise SupervisorError(f"{method} {path} rejected")
         return result.get("data") or {}
 
+    def core_info(self) -> dict:
+        """version, version_latest and update_available of Home Assistant Core."""
+        return self.api("/core/info")
+
     def core_version(self) -> str:
-        return str(self.api("/core/info").get("version", ""))
+        return str(self.core_info().get("version", ""))
 
     def core_running(self) -> bool:
         try:
             return self._call("/core/api/config", timeout=20).get("state") == "RUNNING"
         except SupervisorError:
             return False
+
+    def core_state(self, entity_id: str) -> dict | None:
+        """One entity state from Core, or None when it does not exist."""
+        result = self._call(f"/core/api/states/{entity_id}", timeout=20, missing_ok=True)
+        return result if isinstance(result, dict) else None
+
+    def core_states(self) -> list:
+        result = self._call("/core/api/states", timeout=30, limit=16 * 1024 * 1024)
+        return result if isinstance(result, list) else []
+
+    def call_service(self, domain: str, service: str, data: dict) -> None:
+        self._call(f"/core/api/services/{domain}/{service}", "POST", data, timeout=30)
 
     def busy(self) -> bool:
         """True while Supervisor runs a job such as a backup or an update."""
