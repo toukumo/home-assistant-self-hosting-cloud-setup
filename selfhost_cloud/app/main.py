@@ -14,7 +14,14 @@ import threading
 from connection import probe_voice
 from manager import Manager, Refused
 from supervisor import Supervisor
-from update_gate import Gate
+
+try:
+    # Optional: a fault in the update check must never stop the watch that
+    # keeps Cloud working (a crashed app stays stopped even after an update).
+    from update_gate import Gate
+except Exception:  # noqa: BLE001
+    logging.getLogger("selfhost_cloud").exception("Update check unavailable")
+    Gate = None
 
 INGRESS_PEER = "172.30.32.2"
 MAX_BODY = 65536
@@ -252,10 +259,14 @@ def main() -> None:
         LOG.warning("Could not enable start on boot, watchdog and auto update")
     stop = threading.Event()
     threading.Thread(target=watch, args=(manager, stop), daemon=True).start()
-    gate = Gate(supervisor, Path("/data"), os.environ.get("SELFHOST_APP_VERSION", "dev"),
-                failed=manager.failed_versions,
-                server=lambda: (manager.shim_status() or {}).get("server_snitun"))
-    threading.Thread(target=guard_updates, args=(manager, gate, stop), daemon=True).start()
+    if Gate is not None:
+        try:
+            gate = Gate(supervisor, Path("/data"), os.environ.get("SELFHOST_APP_VERSION", "dev"),
+                        failed=manager.failed_versions,
+                        server=lambda: (manager.shim_status() or {}).get("server_snitun"))
+            threading.Thread(target=guard_updates, args=(manager, gate, stop), daemon=True).start()
+        except Exception:  # noqa: BLE001 - the watch still runs
+            LOG.exception("Update check unavailable")
     server = Server(("0.0.0.0", 8099), Handler)
     server.token = secrets.token_urlsafe(32)
     server.manager = manager
