@@ -37,6 +37,7 @@ input{display:block;margin-block:8px;font:inherit;max-width:100%;width:22rem}lab
 <button class="main" id="do-migrate" data-t="migrate"></button></section>
 <section id="manage" hidden><dl id="facts"></dl><button class="main" id="do-repair" data-t="repair"></button>
 <button id="do-remove" data-t="remove"></button><button id="do-undo" data-t="undo" hidden></button></section>
+<section id="rollback" hidden><h2 id="rb-title"></h2><p id="rb-help"></p><button class="main" id="do-rollback"></button></section>
 <section id="voice" hidden><h2 data-t="voiceTitle"></h2><p data-t="voiceHelp"></p><p id="v-state" role="status"></p>
 <label>STT <input id="v-stt" inputmode="url" placeholder="tcp://192.168.1.10:10300"></label><button class="vcheck" data-k="stt" data-t="check"></button>
 <label>TTS <input id="v-tts" inputmode="url" placeholder="tcp://192.168.1.10:10200"></label><button class="vcheck" data-k="tts" data-t="check"></button>
@@ -72,18 +73,21 @@ reasons:{bad_voice:'tcp:// の後にプライベート IP とポートを書き�
 const MORE={en:{signedIn:'Cloud is connected and signed in.',signIn:'Cloud is ready. Sign in under Settings → Home Assistant Cloud.',offline:'Signed in, but Home Assistant cannot reach your Cloud server right now. It retries by itself.',
  starting:'Waiting for Home Assistant to start Cloud…',remote:'Remote access',on:'On',off:'Off',app:'App',details:'Details',
  states:{running:'Running',failed_closed:'Stopped to keep your login safe',builtin_setup_failed:'Home Assistant’s own Cloud did not start'},
- events:{ok:'All good',waiting_for_shim:'Waiting for Home Assistant to restart',shim_not_loaded:'Home Assistant did not load Cloud; press Repair',restarted:'Restarted Home Assistant to apply a fix',restart_deferred_busy:'Waiting for a backup or update to finish before restarting',repair_limit:'Repair needed; press Repair',check_failed:'Home Assistant rejected its configuration; nothing was changed',needs_update:'Waiting for an app update (automatic)',needs_config:'configuration.yaml does not match the server',cloud_disconnected:'Cannot reach the Cloud server',server_update_needed:'The server needs an update; ask your server administrator',core_not_running:'Home Assistant is not running',unknown_shim_state:'Unknown state'},
- reasons:{cloud_login_exists:'This Home Assistant already has a Cloud login (for example from a Nabu Casa trial). It is kept as is; sign out under Settings → Home Assistant Cloud, then connect again.',cloud_configured:'configuration.yaml already has a cloud: section. Remove that section yourself only if you know it is unused, or ask your server administrator.',unknown_layout:'An older Cloud copy is installed that this app does not recognise. Nothing was changed; ask your server administrator.',custom_cloud_exists:'Another custom Cloud integration is installed. Nothing was changed; ask your server administrator.',configuration_changed:'configuration.yaml changed after setup, so the app will not undo it automatically. Keep the connection, or ask your server administrator.'}},
+ events:{ok:'All good',waiting_for_shim:'Waiting for Home Assistant to restart',shim_not_loaded:'Home Assistant did not load Cloud; waiting for an app update (automatic)',rollback_started:'Going back to the earlier Home Assistant version…',rollback_running:'Going back to the earlier Home Assistant version…',rollback_failed:'Going back did not work; nothing changed. You can try again.',restarted:'Restarted Home Assistant to apply a fix',restart_deferred_busy:'Waiting for a backup or update to finish before restarting',repair_limit:'A restart did not fix it; waiting for an app update (automatic)',check_failed:'Home Assistant rejected its configuration; nothing was changed',needs_update:'Waiting for an app update (automatic)',needs_config:'configuration.yaml does not match the server',cloud_disconnected:'Cannot reach the Cloud server',server_update_needed:'The server needs an update; ask your server administrator',core_not_running:'Home Assistant is not running',unknown_shim_state:'Unknown state'},
+ reasons:{cloud_login_exists:'This Home Assistant already has a Cloud login (for example from a Nabu Casa trial). It is kept as is; sign out under Settings → Home Assistant Cloud, then connect again.',cloud_configured:'configuration.yaml already has a cloud: section. Remove that section yourself only if you know it is unused, or ask your server administrator.',unknown_layout:'An older Cloud copy is installed that this app does not recognise. Nothing was changed; ask your server administrator.',custom_cloud_exists:'Another custom Cloud integration is installed. Nothing was changed; ask your server administrator.',configuration_changed:'configuration.yaml changed after setup, so the app will not undo it automatically. Keep the connection, or ask your server administrator.',no_rollback:'There is no earlier version to go back to.'},
+ rollbackTitle:'Get Cloud back now',rollbackHelp:'Cloud stopped after a Home Assistant update and worked on an earlier version. You can wait for an app update, or go back to that version now. Home Assistant makes a backup first; changes made since the update may be undone.',rollback:'Go back to {v}',confirmRollback:'Go back to Home Assistant {v}? A backup is made first, then Home Assistant restarts. Changes since the update may be undone.'},
 ko:{signedIn:'Cloud가 연결돼 있고 로그인돼 있습니다.',signIn:'Cloud 준비 완료. 설정 → Home Assistant Cloud에서 로그인하세요.',offline:'로그인은 돼 있지만 지금 Cloud 서버에 연결되지 않습니다. 스스로 다시 연결을 시도합니다.',
  starting:'Home Assistant가 Cloud를 시작하기를 기다리는 중…',remote:'원격 접속',on:'켜짐',off:'꺼짐',app:'앱',details:'자세히',
  states:{running:'동작 중',failed_closed:'로그인을 보호하려고 멈춤',builtin_setup_failed:'Home Assistant 기본 Cloud가 시작되지 않음'},
- events:{ok:'정상',waiting_for_shim:'Home Assistant 재시작을 기다리는 중',shim_not_loaded:'Home Assistant가 Cloud를 불러오지 않았습니다. 복구를 누르세요',restarted:'문제를 고치려고 Home Assistant를 재시작함',restart_deferred_busy:'백업·업데이트가 끝나면 재시작합니다',repair_limit:'복구가 필요합니다. 복구를 누르세요',check_failed:'Home Assistant가 설정을 거부해 아무것도 바꾸지 않음',needs_update:'앱 업데이트를 기다리는 중(자동)',needs_config:'configuration.yaml이 서버와 맞지 않음',cloud_disconnected:'Cloud 서버에 연결되지 않음',server_update_needed:'서버 업데이트가 필요합니다. 서버 관리자에게 문의하세요',core_not_running:'Home Assistant가 실행 중이 아님',unknown_shim_state:'알 수 없는 상태'},
- reasons:{cloud_login_exists:'이 Home Assistant에 이미 Cloud 로그인이 있습니다(예: Nabu Casa 체험). 그대로 두었습니다. 설정 → Home Assistant Cloud에서 로그아웃한 뒤 다시 연결하세요.',cloud_configured:'configuration.yaml에 이미 cloud: 설정이 있습니다. 쓰지 않는 것이 확실할 때만 직접 지우거나, 서버 관리자에게 문의하세요.',unknown_layout:'이 앱이 알아보지 못하는 예전 Cloud 사본이 있습니다. 아무것도 바꾸지 않았습니다. 서버 관리자에게 문의하세요.',custom_cloud_exists:'다른 사용자 정의 Cloud 통합이 설치돼 있습니다. 아무것도 바꾸지 않았습니다. 서버 관리자에게 문의하세요.',configuration_changed:'설치 뒤 configuration.yaml이 바뀌어 앱이 자동으로 되돌리지 않습니다. 연결을 유지하거나 서버 관리자에게 문의하세요.'}},
+ events:{ok:'정상',waiting_for_shim:'Home Assistant 재시작을 기다리는 중',shim_not_loaded:'Home Assistant가 Cloud를 불러오지 않았습니다. 앱 업데이트를 기다리는 중(자동)',rollback_started:'이전 Home Assistant 버전으로 되돌리는 중…',rollback_running:'이전 Home Assistant 버전으로 되돌리는 중…',rollback_failed:'되돌리기가 되지 않아 아무것도 바뀌지 않았습니다. 다시 시도할 수 있습니다.',restarted:'문제를 고치려고 Home Assistant를 재시작함',restart_deferred_busy:'백업·업데이트가 끝나면 재시작합니다',repair_limit:'재시작으로 고쳐지지 않았습니다. 앱 업데이트를 기다리는 중(자동)',check_failed:'Home Assistant가 설정을 거부해 아무것도 바꾸지 않음',needs_update:'앱 업데이트를 기다리는 중(자동)',needs_config:'configuration.yaml이 서버와 맞지 않음',cloud_disconnected:'Cloud 서버에 연결되지 않음',server_update_needed:'서버 업데이트가 필요합니다. 서버 관리자에게 문의하세요',core_not_running:'Home Assistant가 실행 중이 아님',unknown_shim_state:'알 수 없는 상태'},
+ reasons:{cloud_login_exists:'이 Home Assistant에 이미 Cloud 로그인이 있습니다(예: Nabu Casa 체험). 그대로 두었습니다. 설정 → Home Assistant Cloud에서 로그아웃한 뒤 다시 연결하세요.',cloud_configured:'configuration.yaml에 이미 cloud: 설정이 있습니다. 쓰지 않는 것이 확실할 때만 직접 지우거나, 서버 관리자에게 문의하세요.',unknown_layout:'이 앱이 알아보지 못하는 예전 Cloud 사본이 있습니다. 아무것도 바꾸지 않았습니다. 서버 관리자에게 문의하세요.',custom_cloud_exists:'다른 사용자 정의 Cloud 통합이 설치돼 있습니다. 아무것도 바꾸지 않았습니다. 서버 관리자에게 문의하세요.',configuration_changed:'설치 뒤 configuration.yaml이 바뀌어 앱이 자동으로 되돌리지 않습니다. 연결을 유지하거나 서버 관리자에게 문의하세요.',no_rollback:'되돌릴 이전 버전이 없습니다.'},
+ rollbackTitle:'지금 Cloud 되살리기',rollbackHelp:'Home Assistant 업데이트 뒤 Cloud가 멈췄고, 이전 버전에서는 동작했습니다. 앱 업데이트를 기다리거나, 지금 그 버전으로 되돌릴 수 있습니다. Home Assistant가 먼저 백업합니다. 업데이트 뒤 바꾼 내용은 되돌려질 수 있습니다.',rollback:'{v}(으)로 되돌리기',confirmRollback:'Home Assistant {v}(으)로 되돌릴까요? 먼저 백업한 뒤 Home Assistant가 재시작됩니다. 업데이트 뒤 바꾼 내용은 되돌려질 수 있습니다.'},
 ja:{signedIn:'Cloud に接続され、ログインしています。',signIn:'Cloud の準備ができました。設定 → Home Assistant Cloud でログインしてください。',offline:'ログイン済みですが、今は Cloud サーバーに接続できません。自動で再接続を試みます。',
  starting:'Home Assistant が Cloud を起動するのを待っています…',remote:'リモートアクセス',on:'オン',off:'オフ',app:'アプリ',details:'詳細',
  states:{running:'動作中',failed_closed:'ログインを守るため停止中',builtin_setup_failed:'Home Assistant 標準の Cloud が起動しませんでした'},
- events:{ok:'正常',waiting_for_shim:'Home Assistant の再起動を待っています',shim_not_loaded:'Home Assistant が Cloud を読み込みませんでした。「修復」を押してください',restarted:'修正のため Home Assistant を再起動しました',restart_deferred_busy:'バックアップ・更新の完了後に再起動します',repair_limit:'修復が必要です。「修復」を押してください',check_failed:'設定が拒否されたため何も変更していません',needs_update:'アプリの更新を待っています(自動)',needs_config:'configuration.yaml がサーバーと一致しません',cloud_disconnected:'Cloud サーバーに接続できません',server_update_needed:'サーバーの更新が必要です。サーバー管理者に連絡してください',core_not_running:'Home Assistant が動作していません',unknown_shim_state:'不明な状態'},
- reasons:{cloud_login_exists:'この Home Assistant には既に Cloud ログインがあります(Nabu Casa の試用など)。そのままにしています。設定 → Home Assistant Cloud でログアウトしてから接続し直してください。',cloud_configured:'configuration.yaml に既に cloud: 設定があります。使っていないと確実な場合だけご自身で削除するか、サーバー管理者に相談してください。',unknown_layout:'このアプリが認識できない以前の Cloud コピーがあります。何も変更していません。サーバー管理者に相談してください。',custom_cloud_exists:'別のカスタム Cloud 統合が入っています。何も変更していません。サーバー管理者に相談してください。',configuration_changed:'設定後に configuration.yaml が変更されたため、アプリは自動で戻しません。接続を維持するか、サーバー管理者に相談してください。'}}};
+ events:{ok:'正常',waiting_for_shim:'Home Assistant の再起動を待っています',shim_not_loaded:'Home Assistant が Cloud を読み込みませんでした。アプリの更新を待っています(自動)',rollback_started:'以前の Home Assistant バージョンに戻しています…',rollback_running:'以前の Home Assistant バージョンに戻しています…',rollback_failed:'戻せなかったため何も変わっていません。もう一度試せます。',restarted:'修正のため Home Assistant を再起動しました',restart_deferred_busy:'バックアップ・更新の完了後に再起動します',repair_limit:'再起動では直りませんでした。アプリの更新を待っています(自動)',check_failed:'設定が拒否されたため何も変更していません',needs_update:'アプリの更新を待っています(自動)',needs_config:'configuration.yaml がサーバーと一致しません',cloud_disconnected:'Cloud サーバーに接続できません',server_update_needed:'サーバーの更新が必要です。サーバー管理者に連絡してください',core_not_running:'Home Assistant が動作していません',unknown_shim_state:'不明な状態'},
+ reasons:{cloud_login_exists:'この Home Assistant には既に Cloud ログインがあります(Nabu Casa の試用など)。そのままにしています。設定 → Home Assistant Cloud でログアウトしてから接続し直してください。',cloud_configured:'configuration.yaml に既に cloud: 設定があります。使っていないと確実な場合だけご自身で削除するか、サーバー管理者に相談してください。',unknown_layout:'このアプリが認識できない以前の Cloud コピーがあります。何も変更していません。サーバー管理者に相談してください。',custom_cloud_exists:'別のカスタム Cloud 統合が入っています。何も変更していません。サーバー管理者に相談してください。',configuration_changed:'設定後に configuration.yaml が変更されたため、アプリは自動で戻しません。接続を維持するか、サーバー管理者に相談してください。',no_rollback:'戻せる以前のバージョンがありません。'},
+ rollbackTitle:'今すぐ Cloud を戻す',rollbackHelp:'Home Assistant の更新後に Cloud が止まり、以前のバージョンでは動作していました。アプリの更新を待つか、今そのバージョンに戻せます。Home Assistant が先にバックアップします。更新後の変更は元に戻る場合があります。',rollback:'{v} に戻す',confirmRollback:'Home Assistant {v} に戻しますか?先にバックアップしてから Home Assistant が再起動します。更新後の変更は元に戻る場合があります。'}};
 const M=MORE[lang]||MORE.en;Object.assign(L.reasons,M.reasons);
 document.documentElement.lang=['ko','ja'].includes(lang)?lang:'en';
 for(const e of document.querySelectorAll('[data-t]'))e.textContent=L[e.dataset.t]||e.dataset.t;
@@ -108,6 +112,8 @@ async function load(){$('#summary').textContent=L.checking;try{const s=await (aw
  fact(L.lastCheck,last.at?(M.events[last.state]||last.state)+' · '+new Date(last.at).toLocaleString():'-');
  fact(L.server,s.server||'-');fact(L.core,shim.core||'-');
  fact(M.details,[M.app+' '+(s.app||'-'),'shim '+(shim.shim||'-'),shim.reason||'',last.reason||last.why||''].filter(Boolean).join(' · '));
+ $('#rollback').hidden=!s.rollback;$('#rb-title').textContent=M.rollbackTitle;$('#rb-help').textContent=M.rollbackHelp;
+ $('#do-rollback').textContent=M.rollback.replace('{v}',s.rollback||'');$('#do-rollback').dataset.v=s.rollback||'';
  const v=s.voice||{};for(const k of ['stt','tts','tts_ja'])if(document.activeElement!==$('#v-'+k))$('#v-'+k).value=v[k]||'';
  const vs=shim.voice||'off';$('#v-state').textContent=vs==='on'?L.voiceOn:(vs==='off'?L.voiceOff:L.voiceUnavailable+' '+(vs==='unavailable:settings_invalid'?L.voiceBadSettings:L.voiceNeedsUpdate));
 }catch(_){$('#summary').textContent=L.checking}}
@@ -120,6 +126,7 @@ $('#do-install').onclick=async()=>{const f=$('#file').files[0];if(!f||f.size>655
 $('#do-repair').onclick=()=>post('repair',{});
 $('#do-remove').onclick=()=>{if(confirm(L.confirmRemove))post('remove',{})};
 $('#do-migrate').onclick=()=>post('migrate',{});
+$('#do-rollback').onclick=()=>{const v=$('#do-rollback').dataset.v;if(v&&confirm(M.confirmRollback.replace('{v}',v)))post('rollback',{})};
 $('#do-undo').onclick=()=>{if(confirm(L.confirmUndo))post('undo',{})};
 load();
 </script></html>"""
@@ -153,7 +160,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if (self.client_address[0] != INGRESS_PEER
-                or self.path not in ("/install", "/repair", "/remove", "/migrate", "/undo", "/voice", "/voice/check")
+                or self.path not in ("/install", "/repair", "/remove", "/migrate", "/undo", "/voice", "/voice/check", "/rollback")
                 or self.headers.get_all("X-Setup-Token", []) != [self.server.token]):
             return self.reply(403, {"reason": "ingress_only"})
         try:
@@ -174,6 +181,8 @@ class Handler(BaseHTTPRequestHandler):
                 result = manager.migrate()
             elif self.path == "/undo":
                 result = manager.undo()
+            elif self.path == "/rollback":
+                result = manager.rollback()
             elif self.path in ("/voice", "/voice/check"):
                 try:
                     request = json.loads(body)
@@ -243,7 +252,9 @@ def main() -> None:
         LOG.warning("Could not enable start on boot, watchdog and auto update")
     stop = threading.Event()
     threading.Thread(target=watch, args=(manager, stop), daemon=True).start()
-    gate = Gate(supervisor, Path("/data"), os.environ.get("SELFHOST_APP_VERSION", "dev"))
+    gate = Gate(supervisor, Path("/data"), os.environ.get("SELFHOST_APP_VERSION", "dev"),
+                failed=manager.failed_versions,
+                server=lambda: (manager.shim_status() or {}).get("server_snitun"))
     threading.Thread(target=guard_updates, args=(manager, gate, stop), daemon=True).start()
     server = Server(("0.0.0.0", 8099), Handler)
     server.token = secrets.token_urlsafe(32)

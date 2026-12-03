@@ -12,22 +12,33 @@ Do not edit them by hand.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+import json
 import logging
 import os
-
-from datetime import timedelta
+import tempfile
+import time
 
 from homeassistant.components import cloud as _builtin, persistent_notification
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
-from . import selfhost_guard
+try:
+    from . import selfhost_guard
+except Exception as _err:  # noqa: BLE001 - reported by async_setup, Cloud stays stopped
+    selfhost_guard = None
+    _IMPORT_ERROR = f"selfhost_guard:{type(_err).__name__}"
+    del _err
 
 _LOGGER = logging.getLogger(__name__)
 DOMAIN = "cloud"
 NOTIFICATION_ID = "selfhost_cloud_shim"
 VOICE_NOTIFICATION_ID = "selfhost_cloud_voice"
+# Same as selfhost_guard.SHIM_VERSION (a test keeps them equal); used only
+# when selfhost_guard itself cannot be imported.
+SHIM_VERSION = "1.4.0"
+SERVER_CHECK_SECONDS = 3600
 
 
 def __getattr__(name: str):
@@ -38,14 +49,19 @@ def __getattr__(name: str):
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Swap the login client, then run the built-in setup."""
     config_dir = hass.config.config_dir
+    if selfhost_guard is None:
+        _LOGGER.error("Self-hosted Cloud did not start (import_failed): %s", _IMPORT_ERROR)
+        await hass.async_add_executor_job(_fallback_status, config_dir, _IMPORT_ERROR)
+        return False
     try:
         restart = await hass.async_add_executor_job(
             selfhost_guard.prepare, config_dir, config.get(DOMAIN)
         )
     except Exception as err:  # noqa: BLE001 - any doubt keeps Cloud stopped
         reason = getattr(err, "reason", "unexpected_error")
+        detail = getattr(err, "detail", "") or ("" if hasattr(err, "reason") else type(err).__name__)
         _LOGGER.error("Self-hosted Cloud did not start (%s): %s", reason, err)
-        await _status(hass, "failed_closed", reason)
+        await _status(hass, "failed_closed", reason, detail=detail)
         if await hass.async_add_executor_job(_app_installed, config_dir):
             # The app reads the status and gives the right advice for this reason.
             return False
@@ -72,28 +88,50 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     if not started:
         await _status(hass, "builtin_setup_failed", "returned_false", restart)
         return False
-    persistent_notification.async_dismiss(hass, NOTIFICATION_ID)
-    _turn_off_alexa(hass)
-    voice = selfhost_guard.voice_state
-    if voice.startswith("unavailable:"):
-        _LOGGER.warning("Self-hosted Cloud voice is off (%s)", voice)
-        persistent_notification.async_create(
-            hass,
-            "Cloud speech for your own voice services is off because Home Assistant changed. "
-            "Remote access and login keep working. Update the Self-hosted Cloud app. "
-            f"(code: {voice})\n\n"
-            "Home Assistant이 바뀌어 집 음성 서비스로 가는 Cloud 음성을 껐습니다. "
-            "원격 접속과 로그인은 그대로입니다. Self-hosted Cloud 앱을 업데이트하세요.\n\n"
-            "Home Assistant が変わったため、自宅の音声サービスへの Cloud 音声を止めました。"
-            "リモートアクセスとログインはそのままです。Self-hosted Cloud アプリを更新してください。",
-            title="Self-hosted Cloud",
-            notification_id=VOICE_NOTIFICATION_ID,
-        )
-    else:
-        persistent_notification.async_dismiss(hass, VOICE_NOTIFICATION_ID)
-    await _status(hass, "running", "", restart, voice)
-    _track_connection(hass)
+    # Cloud is running from here on: nothing below may stop it or raise.
+    warnings = list(getattr(selfhost_guard, "warnings", []))
+    voice = str(getattr(selfhost_guard, "voice_state", "off"))
+    try:
+        persistent_notification.async_dismiss(hass, NOTIFICATION_ID)
+    except Exception:  # noqa: BLE001
+        warnings.append("notification_unavailable")
+    try:
+        _turn_off_alexa(hass)
+    except Exception:  # noqa: BLE001
+        warnings.append("alexa_hook_unavailable")
+    try:
+        await _voice_notice(hass, voice)
+    except Exception:  # noqa: BLE001
+        warnings.append("notification_unavailable")
+    await _status(hass, "running", "", restart, voice, warnings=warnings)
+    try:
+        _track_connection(hass)
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Self-hosted Cloud connection monitor is off: %s", err)
+        await _update(hass, monitor="unavailable")
     return True
+
+
+async def _voice_notice(hass: HomeAssistant, voice: str) -> None:
+    """Without the app, the shim explains a voice change itself."""
+    if not voice.startswith("unavailable:"):
+        persistent_notification.async_dismiss(hass, VOICE_NOTIFICATION_ID)
+        return
+    _LOGGER.warning("Self-hosted Cloud voice is off (%s)", voice)
+    if await hass.async_add_executor_job(_app_installed, hass.config.config_dir):
+        return  # the app notifies with the right advice
+    persistent_notification.async_create(
+        hass,
+        "Cloud speech for your own voice services is off because Home Assistant changed. "
+        "Remote access and login keep working. Update the Self-hosted Cloud app. "
+        f"(code: {voice})\n\n"
+        "Home Assistant이 바뀌어 집 음성 서비스로 가는 Cloud 음성을 껐습니다. "
+        "원격 접속과 로그인은 그대로입니다. Self-hosted Cloud 앱을 업데이트하세요.\n\n"
+        "Home Assistant が変わったため、自宅の音声サービスへの Cloud 音声を止めました。"
+        "リモートアクセスとログインはそのままです。Self-hosted Cloud アプリを更新してください。",
+        title="Self-hosted Cloud",
+        notification_id=VOICE_NOTIFICATION_ID,
+    )
 
 
 def _track_connection(hass: HomeAssistant) -> None:
@@ -101,41 +139,54 @@ def _track_connection(hass: HomeAssistant) -> None:
     try:
         cloud = hass.data[_builtin.DATA_CLOUD]
     except (AttributeError, KeyError):
+        hass.async_create_task(_update(hass, monitor="unavailable"))
         return
 
     def facts() -> dict:
-        values = {}
+        values, degraded = {}, False
         for key, read in (("logged_in", lambda: cloud.is_logged_in),
                           ("iot_connected", lambda: cloud.iot.connected),
                           ("remote_connected", lambda: cloud.remote.is_connected)):
             try:
-                values[key] = bool(read())
+                value = read()
             except Exception:  # noqa: BLE001 - an SDK change only hides one fact
-                values[key] = None
+                value, degraded = None, True
+            if callable(value) or not isinstance(value, (bool, type(None))):
+                # A property became a method (or something else): unknown, not True.
+                value, degraded = None, True
+            values[key] = value
+        values["monitor"] = "degraded" if degraded else "ok"
         return values
 
-    checked = {}
+    checked = {"at": float("-inf")}  # monotonic() starts near 0 after a host boot
 
     def collect() -> dict:
         values = facts()
-        if "server" not in checked:
-            missing = selfhost_guard.server_missing_actions(hass.config.config_dir)
-            if missing is not None:
-                checked["server"] = missing
-        if "server" in checked:
-            values["server_missing"] = checked["server"]
+        if time.monotonic() - checked["at"] > SERVER_CHECK_SECONDS:
+            try:
+                result = selfhost_guard.server_actions(hass.config.config_dir)
+            except Exception:  # noqa: BLE001 - the connection facts still get written
+                result = None
+            if result is not None:
+                checked.update(at=time.monotonic(), result=result)
+        if "result" in checked:
+            values["server_missing"] = checked["result"]["missing"]
+            values["server_placeholders"] = checked["result"]["placeholders"]
+            values["server_foreign"] = checked["result"]["foreign"]
+            if "snitun" in checked["result"]:
+                values["server_snitun"] = checked["result"]["snitun"]
         return values
 
     async def record(*_args) -> None:
         try:
             await hass.async_add_executor_job(
                 lambda: selfhost_guard.update_status(hass.config.config_dir, **collect()))
-        except OSError as err:
+        except Exception as err:  # noqa: BLE001 - a missed beat shows as stale
             _LOGGER.debug("Could not record Cloud connection state: %s", err)
 
     try:
         _builtin.async_listen_connection_change(hass, record)
-    except AttributeError:
+    except Exception:  # noqa: BLE001 - the timer below still records
         pass
     async_track_time_interval(hass, record, timedelta(minutes=5))
     # First look once Cloud has had time to connect after a start.
@@ -146,11 +197,40 @@ def _app_installed(config_dir: str) -> bool:
     return os.path.isfile(os.path.join(config_dir, ".selfhost-cloud", "install.json"))
 
 
-async def _status(hass: HomeAssistant, state: str, reason: str, restart=None, voice: str = "off") -> None:
+async def _status(hass: HomeAssistant, state: str, reason: str, restart=None, voice: str = "off",
+                  detail: str = "", warnings: list[str] | None = None) -> None:
     try:
         await hass.async_add_executor_job(
-            selfhost_guard.write_status, hass.config.config_dir, state, reason, restart, voice
-        )
+            lambda: selfhost_guard.write_status(hass.config.config_dir, state, reason, restart, voice,
+                                                detail=detail, warnings=warnings))
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Could not record self-hosted Cloud status: %s", err)
+
+
+async def _update(hass: HomeAssistant, **fields) -> None:
+    try:
+        await hass.async_add_executor_job(
+            lambda: selfhost_guard.update_status(hass.config.config_dir, **fields))
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.debug("Could not record self-hosted Cloud status: %s", err)
+
+
+def _fallback_status(config_dir: str, detail: str) -> None:
+    """Status without selfhost_guard: same schema, standard library only."""
+    from homeassistant.const import __version__  # noqa: PLC0415
+
+    status = {"schema": 1, "shim": SHIM_VERSION, "core": __version__, "hass_nabucasa": None,
+              "state": "failed_closed", "reason": "import_failed", "detail": detail[:200],
+              "restart_needed": [], "voice": "off", "warnings": [],
+              "updated": datetime.now(UTC).isoformat(timespec="seconds")}
+    folder = os.path.join(config_dir, "selfhost")
+    try:
+        os.makedirs(folder, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(dir=folder, prefix=".selfhost-")
+        with os.fdopen(fd, "w") as stream:
+            json.dump(status, stream, indent=2)
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, os.path.join(folder, "shim-status.json"))
     except OSError as err:
         _LOGGER.warning("Could not record self-hosted Cloud status: %s", err)
 

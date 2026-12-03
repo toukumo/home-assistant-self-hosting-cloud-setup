@@ -29,12 +29,32 @@ import yaml
 
 from connection import SERVER_FIELDS, Connection, local_voice, parse, validate
 
-OWN_MODULES = ("__init__.py", "selfhost_guard.py", "selfhost_login.py", "selfhost_voice.py",
+OWN_MODULES = ("__init__.py", "selfhost_guard.py", "selfhost_login.py", "selfhost_rules.py", "selfhost_voice.py",
                "selfhost_voice_bridge.py")
 SETTINGS = ("cloud.json", "jwt-public.pem", "ca.pem")
 NOTIFICATION_ID = "selfhost_cloud_app"
-# Shim refusals the app cannot fix by rewriting files.
+# Shim refusals the app cannot fix by rewriting files. Any refusal not listed
+# here or in NEEDS_CONFIG / NEEDS_REPAIR also counts as needing an app update.
 NEEDS_UPDATE = {"patch_point_missing", "patch_point_changed", "sdk_uses_aws", "sdk_dev_defaults"}
+# Refusals the app's own file check (ensure_files) and Repair can fix.
+NEEDS_REPAIR = {"settings_missing", "settings_invalid"}
+# Never install or go back to these Core versions (also in update_gate).
+BLOCKED = frozenset({"2026.11.2"})
+# Shim warnings that mean a feature is limited, worth telling the owner.
+NOTICE_WARNINGS = ("unsupported_cognito_calls", "sdk_file_unreadable", "alexa_hook_unavailable",
+                   "notification_unavailable", "sync_failed")
+# Longest a "Go back" may take (backup, download, start) before the app stops waiting for it.
+ROLLBACK_SECONDS = 2 * 3600
+# Waiting passes (INTERVAL apart) before "Home Assistant did not load Cloud".
+SHIM_WAIT_PASSES = 6
+
+
+def core_version_tuple(value) -> tuple[int, int, int] | None:
+    """(year, month, patch) of a release like 2026.12.0; None for betas or anything else."""
+    parts = str(value).split(".")
+    if len(parts) != 3 or not all(part.isdigit() and len(part) <= 4 for part in parts):
+        return None
+    return int(parts[0]), int(parts[1]), int(parts[2])
 # Manifest fields the shim keeps equal to the built-in Cloud of the running Core
 # (selfhost_guard.MANIFEST_FIELDS). An app update must not undo that sync.
 SYNCED_MANIFEST_FIELDS = ("after_dependencies", "dependencies", "integration_type", "iot_class",
@@ -70,17 +90,99 @@ MESSAGES = {
         "使えない場合があります。Home Assistant 側で変更することはありません。続く場合はサーバー管理者に"
         "連絡してください。接続が戻るとこの通知は自動で消えます。"),
     "server_update_needed": (
-        "This Home Assistant expects Cloud services your server does not offer yet, so Cloud cannot connect. "
-        "Nothing needs changing in Home Assistant; ask your server administrator to update the server.",
-        "이 Home Assistant가 기대하는 Cloud 서비스를 서버가 아직 제공하지 않아 Cloud에 연결할 수 없습니다. "
-        "Home Assistant에서 바꿀 것은 없습니다. 서버 관리자에게 서버 업데이트를 요청하세요.",
-        "この Home Assistant が必要とする Cloud サービスをサーバーがまだ提供していないため、Cloud に接続できません。"
-        "Home Assistant 側で変更することはありません。サーバー管理者にサーバーの更新を依頼してください。"),
+        "Your Cloud server does not list some newer Cloud services this Home Assistant knows. Home Assistant "
+        "then uses its default addresses on your server for every Cloud service, so most things keep working. "
+        "Nothing needs changing in Home Assistant; the server usually updates itself, otherwise tell your "
+        "server administrator.",
+        "이 Home Assistant가 아는 새 Cloud 서비스 일부를 서버가 아직 알려 주지 않습니다. 이때 Home Assistant는 "
+        "모든 Cloud 서비스에 서버의 기본 주소를 쓰므로 대부분은 계속 동작합니다. Home Assistant에서 바꿀 것은 "
+        "없습니다. 서버는 보통 스스로 갱신되며, 계속되면 서버 관리자에게 알려 주세요.",
+        "この Home Assistant が知っている新しい Cloud サービスの一部を、サーバーがまだ案内していません。この場合 "
+        "Home Assistant はすべての Cloud サービスにサーバーの既定アドレスを使うので、ほとんどは動作し続けます。"
+        "Home Assistant 側で変更することはありません。サーバーは通常自動で更新されます。続く場合はサーバー管理者に"
+        "連絡してください。"),
+    "shim_not_loaded": (
+        "Home Assistant did not load the Self-hosted Cloud connection after an update, so Cloud is off. "
+        "Nothing is lost. A Self-hosted Cloud app update fixes this by itself.",
+        "업데이트 뒤 Home Assistant가 Self-hosted Cloud 연결을 불러오지 않아 Cloud가 꺼져 있습니다. 잃은 것은 "
+        "없습니다. Self-hosted Cloud 앱 업데이트가 스스로 고칩니다.",
+        "更新後に Home Assistant が Self-hosted Cloud 接続を読み込まなかったため、Cloud はオフです。失われた"
+        "ものはありません。Self-hosted Cloud アプリの更新で自動的に直ります。"),
+    "repair_limit": (
+        "Self-hosted Cloud restarted Home Assistant once to fix a problem, and it is still there, so it will "
+        "not restart again by itself. A Self-hosted Cloud app update usually fixes this automatically.",
+        "Self-hosted Cloud가 문제를 고치려고 Home Assistant를 한 번 재시작했지만 문제가 남아 있어, 더는 스스로 "
+        "재시작하지 않습니다. 보통 Self-hosted Cloud 앱 업데이트가 자동으로 고칩니다.",
+        "Self-hosted Cloud は問題を直すため Home Assistant を一度再起動しましたが、問題が残っているため、これ以上"
+        "自動では再起動しません。通常は Self-hosted Cloud アプリの更新で自動的に直ります。"),
+    "check_failed": (
+        "Home Assistant's configuration check fails, so nothing was restarted. Settings > System > Repairs "
+        "and the log show why.",
+        "Home Assistant 설정 검사가 실패해 아무것도 재시작하지 않았습니다. 설정 > 시스템 > 수리 항목과 로그에서 "
+        "이유를 볼 수 있습니다.",
+        "Home Assistant の設定チェックが失敗したため、何も再起動していません。設定 > システム > 修理 とログで"
+        "理由を確認できます。"),
+    "logged_out": (
+        "Home Assistant Cloud is signed out. Sign in again under Settings > Home Assistant Cloud.",
+        "Home Assistant Cloud에서 로그아웃됐습니다. 설정 > Home Assistant Cloud에서 다시 로그인하세요.",
+        "Home Assistant Cloud からログアウトしました。設定 > Home Assistant Cloud で再ログインしてください。"),
+    "degraded": (
+        "Cloud is running, but a small part is limited because Home Assistant changed (for example "
+        "account sign-up or the connection status in this app). Remote access, voice and backups keep "
+        "working. A Self-hosted Cloud app update fixes this by itself.",
+        "Cloud는 동작하지만 Home Assistant가 바뀌어 일부(예: 계정 가입, 이 앱의 연결 상태 표시)가 제한됩니다. "
+        "원격 접속·음성·백업은 그대로 동작합니다. Self-hosted Cloud 앱 업데이트가 스스로 고칩니다.",
+        "Cloud は動作していますが、Home Assistant が変わったため一部(アカウント登録、このアプリの接続状態表示など)"
+        "が制限されています。リモートアクセス・音声・バックアップは動作します。Self-hosted Cloud アプリの更新で"
+        "自動的に直ります。"),
+    "voice_off": (
+        "Cloud speech through your own voice services is off because Home Assistant changed. Remote access "
+        "and login keep working. A Self-hosted Cloud app update turns it back on by itself.",
+        "Home Assistant이 바뀌어 집 음성 서비스로 가는 Cloud 음성이 꺼졌습니다. 원격 접속과 로그인은 그대로입니다. "
+        "Self-hosted Cloud 앱 업데이트가 스스로 다시 켭니다.",
+        "Home Assistant が変わったため、自宅の音声サービスへの Cloud 音声がオフになりました。リモートアクセスと"
+        "ログインはそのままです。Self-hosted Cloud アプリの更新で自動的に戻ります。"),
+    "voice_settings": (
+        "The saved voice service addresses are not valid, so Cloud speech through your own voice services is "
+        "off. Open the Self-hosted Cloud app and enter them again.",
+        "저장된 음성 서비스 주소가 올바르지 않아 집 음성 서비스로 가는 Cloud 음성이 꺼졌습니다. Self-hosted Cloud "
+        "앱에서 다시 입력하세요.",
+        "保存された音声サービスのアドレスが正しくないため、自宅の音声サービスへの Cloud 音声がオフです。"
+        "Self-hosted Cloud アプリで入力し直してください。"),
+    "new_feature_unsupported": (
+        "A newer Cloud feature of this Home Assistant is not offered by your server yet; everything else "
+        "works. It becomes available when the server supports it.",
+        "이 Home Assistant의 새 Cloud 기능 일부를 서버가 아직 제공하지 않습니다. 나머지는 모두 동작합니다. "
+        "서버가 지원하면 쓸 수 있게 됩니다.",
+        "この Home Assistant の新しい Cloud 機能の一部はまだサーバーが提供していません。ほかはすべて動作します。"
+        "サーバーが対応すると使えるようになります。"),
+    "server_foreign": (
+        "Your Cloud server lists another host for some Cloud services, so Home Assistant sends its Cloud "
+        "sign-in there too. If your server administrator did not set this up on purpose, tell them.",
+        "Cloud 서버가 일부 Cloud 서비스에 다른 호스트를 알려 주어, Home Assistant가 Cloud 로그인 정보도 그곳으로 "
+        "보냅니다. 서버 관리자가 일부러 설정한 것이 아니라면 알려 주세요.",
+        "Cloud サーバーが一部の Cloud サービスに別のホストを案内しているため、Home Assistant は Cloud の"
+        "ログイン情報もそこへ送ります。サーバー管理者が意図して設定したものでなければ、伝えてください。"),
     "needs_repair": (
         "Self-hosted Cloud needs attention. Open the app and press Repair.",
         "Self-hosted Cloud에 확인이 필요합니다. 앱을 열고 복구를 누르세요.",
         "Self-hosted Cloud の確認が必要です。アプリを開いて「修復」を押してください。"),
 }
+# Added to "wait for an app update" notices when Supervisor already has one.
+APP_UPDATE = (
+    "A newer Self-hosted Cloud app is available but not installed yet: open Settings > Apps > "
+    "Self-hosted Cloud and press Update.",
+    "새 Self-hosted Cloud 앱이 나왔지만 아직 설치되지 않았습니다. 설정 > 앱 > Self-hosted Cloud에서 업데이트를 "
+    "누르세요.",
+    "新しい Self-hosted Cloud アプリがありますが、まだインストールされていません。設定 > アプリ > "
+    "Self-hosted Cloud で更新を押してください。")
+# Added when Cloud worked on an earlier Core this app recorded.
+ROLLBACK = (
+    "To get Cloud back now, open the Self-hosted Cloud app and press \"Go back to {version}\" "
+    "(a backup is made first).",
+    "지금 Cloud를 되살리려면 Self-hosted Cloud 앱에서 \"{version}(으)로 되돌리기\"를 누르세요(먼저 백업합니다).",
+    "今すぐ Cloud を戻すには、Self-hosted Cloud アプリで「{version} に戻す」を押してください(先にバックアップします)。")
+UPDATE_KINDS = ("needs_update", "shim_not_loaded", "repair_limit", "degraded", "voice_off")
 
 
 class Refused(Exception):
@@ -256,7 +358,9 @@ class Manager:
                 "shim_version": self.shim_version, "build": self.build,
                 "shim": self.shim_status(), "last": last,
                 "voice": self.voice() if installed else None,
-                "restarts": state.get("restarts", {})}
+                "restarts": state.get("restarts", {}),
+                "rollback": self.rollback_target(state) if installed else None,
+                "last_good": [item.get("core") for item in state.get("last_good", []) if isinstance(item, dict)]}
 
     # ----- local voice (Wyoming STT/TTS the shim uses for Cloud voice)
     def voice(self) -> dict | None:
@@ -561,9 +665,29 @@ class Manager:
             if not self.installed():
                 return self._event("not_installed")
             if not self.supervisor.core_running():
-                return self._event("core_not_running")
+                state = self._load()
+                state.setdefault("core_down_since", now())
+                self._save(state)
+                return self._event("core_not_running", since=state["core_down_since"])
             version = self.supervisor.core_version()
             state = self._load()
+            if state.pop("core_down_since", None):
+                self._save(state)
+            self._confirm_rollback(state, version)
+            pending = state.get("rollback")
+            if isinstance(pending, dict) and pending.get("from") == version \
+                    and not pending.get("done") and not pending.get("gave_up"):
+                try:
+                    started = datetime.fromisoformat(str(pending.get("at")))
+                    age = (datetime.now(UTC) - started).total_seconds()
+                except ValueError:
+                    age = ROLLBACK_SECONDS
+                if age < ROLLBACK_SECONDS:
+                    # Supervisor is backing up and installing; nothing to add meanwhile.
+                    return self._event("rollback_running", to=pending.get("to"))
+                pending["gave_up"] = now()
+                (state.get("rollback_done") or {}).pop(f"{version}:{self.build}", None)
+                self._save(state)
             changed = self.ensure_files()
             status = self.shim_status()
             if changed:
@@ -573,47 +697,41 @@ class Manager:
                 # deferred or refused). Retry; _restart_once keeps the once-per-build limit.
                 return self._restart_once(state, version, "upgrade", [status.get("shim")])
             if not status or status.get("core") != version or status.get("shim") != self.shim_version:
-                # The shim has not run on this Core yet; give it one more pass.
+                # The shim has not run on this Core yet; give it a few more passes
+                # (a Core start after an update can take a while).
                 seen = state.setdefault("waiting", {})
                 key = f"{version}:{self.build}"
                 seen[key] = seen.get(key, 0) + 1
                 self._save(state)
-                if seen[key] >= 3:
-                    self._notify(state, "shim_not_loaded")
-                    return self._event("shim_not_loaded")
+                if seen[key] >= SHIM_WAIT_PASSES:
+                    cause = self._cause(state, version)
+                    self._bad(state, version, "shim_not_loaded")
+                    self._notify(state, "shim_not_loaded", cause)
+                    return self._event("shim_not_loaded", reason=cause)
                 return self._event("waiting_for_shim")
             if status.get("state") == "failed_closed":
-                reason = status.get("reason", "")
-                kind = ("needs_update" if reason in NEEDS_UPDATE else
-                        "needs_config" if reason in NEEDS_CONFIG else "needs_repair")
-                self._notify(state, kind, reason)
-                return self._event(kind, reason=reason)
+                reason = str(status.get("reason", ""))
+                kind = ("needs_config" if reason in NEEDS_CONFIG else
+                        "needs_repair" if reason in NEEDS_REPAIR else "needs_update")
+                detail = str(status.get("detail") or "")[:80]
+                code = f"{reason}:{detail}" if detail else reason
+                if kind == "needs_update":
+                    self._bad(state, version, kind)
+                self._notify(state, kind, code)
+                return self._event(kind, reason=code)
             last = state.get("last_restart", "")
             if status.get("restart_needed") and status.get("updated", "") > last:
                 return self._restart_once(state, version, "shim_request", status["restart_needed"])
             if status.get("state") == "running":
-                missing = status.get("server_missing")
-                if isinstance(missing, list) and missing:
-                    # The SDK rejects the server's whole service list; only a
-                    # server update fixes this, so nothing restarts here.
-                    reason = ",".join(str(name) for name in missing)[:200]
-                    self._notify(state, "server_update_needed", reason)
-                    return self._event("server_update_needed", reason=reason)
-                if self._offline(status):
-                    state["offline"] = state.get("offline", 0) + 1
-                    self._save(state)
-                    if state["offline"] >= 3:
-                        self._notify(state, "cloud_disconnected")
-                    return self._event("cloud_disconnected", passes=state["offline"])
-                if state.get("notified") or state.get("odd") or state.get("offline"):
-                    state["notified"], state["odd"], state["offline"] = {}, 0, 0
-                    self._save(state)
-                    self._safe(self.supervisor.dismiss, NOTIFICATION_ID)
-                return self._event("ok")
+                return self._running(state, version, status)
             if status.get("state") == "builtin_setup_failed":
                 # Home Assistant's own Cloud did not start on this Core: an app
                 # update is needed; restarting or Repair cannot fix it.
                 reason = f"builtin_setup_failed:{status.get('reason', '')}"
+                cause = self._cause(state, version)
+                if cause != "unknown":
+                    reason += f":{cause}"
+                self._bad(state, version, "needs_update")
                 self._notify(state, "needs_update", reason)
                 return self._event("needs_update", reason=reason)
             state["odd"] = state.get("odd", 0) + 1
@@ -623,6 +741,220 @@ class Manager:
             return self._event("unknown_shim_state", shim=status.get("state"))
         finally:
             self.lock.release()
+
+    def _running(self, state: dict, version: str, status: dict) -> dict:
+        """Cloud started; check the connection, then anything worth a quiet notice."""
+        changed = False
+        if state.get("bad") or state.get("odd"):
+            # Cloud runs on this Core: nothing to go back from.
+            state.pop("bad", None)
+            state["odd"] = 0
+            changed = True
+        if self._offline(status):
+            state["offline"] = state.get("offline", 0) + 1
+            self._save(state)
+            if state["offline"] >= 3:
+                self._notify(state, "cloud_disconnected")
+            return self._event("cloud_disconnected", passes=state["offline"])
+        if state.get("offline"):
+            state["offline"] = 0
+            changed = True
+        if changed:
+            self._save(state)
+        self._record_good(state, version, status)
+        notes = self._notes(state, status)
+        if notes:
+            kind, reason = notes[0]
+            self._notify(state, kind, reason)
+            if kind == "server_update_needed":
+                # Only a server update fixes this, so nothing restarts here.
+                return self._event(kind, reason=reason)
+            return self._event("ok", notes=[f"{k}:{r}" if r else k for k, r in notes])
+        if state.get("notified"):
+            state["notified"] = {}
+            self._save(state)
+            self._safe(self.supervisor.dismiss, NOTIFICATION_ID)
+        return self._event("ok")
+
+    def _notes(self, state: dict, status: dict) -> list[tuple[str, str]]:
+        """Non-urgent notices while Cloud runs, most important first."""
+        notes = []
+        login = state.get("login") or {}
+        value, beat = status.get("logged_in"), status.get("heartbeat")
+        if isinstance(beat, str):
+            if value is True:
+                state["login"] = {"value": True, "beat": beat}
+            elif value is False and login.get("value") is True and beat > str(login.get("beat", "")):
+                # Signed in before, explicitly signed out now (a newer heartbeat).
+                state["login"] = {"value": False, "beat": beat, "notice": True}
+            if state.get("login") != login:
+                self._save(state)
+        if (state.get("login") or {}).get("notice") and value is not False and (
+                value is True or status.get("iot_connected") is True):
+            # Signed in again (or connected, which needs a login) while the
+            # monitor could not say so with a heartbeat: the notice is over.
+            state["login"] = {"value": True, "beat": str(beat or "")}
+            self._save(state)
+        if (state.get("login") or {}).get("notice"):
+            # Kept across restarts (a fresh status has no heartbeat yet).
+            notes.append(("logged_out", ""))
+        foreign = status.get("server_foreign")
+        if isinstance(foreign, list) and foreign:
+            # The server sends Home Assistant (and its Cloud login) to another host.
+            notes.insert(0, ("server_foreign", ",".join(str(n) for n in foreign)[:200]))
+        missing = status.get("server_missing")
+        if isinstance(missing, list) and missing:
+            notes.append(("server_update_needed", ",".join(str(n) for n in missing)[:200]))
+        warnings = [str(item) for item in status.get("warnings") or [] if isinstance(item, str)]
+        limited = sorted({item for item in warnings if item.split(":", 1)[0] in NOTICE_WARNINGS})
+        if status.get("monitor") in ("unavailable", "degraded"):
+            limited.append(f"monitor_{status['monitor']}")
+        if limited:
+            notes.append(("degraded", ",".join(limited)[:200]))
+        voice = str(status.get("voice") or "off")
+        if voice == "unavailable:settings_invalid":
+            notes.append(("voice_settings", ""))
+        elif voice.startswith("unavailable:"):
+            notes.append(("voice_off", voice.split(":", 1)[1][:80]))
+        placeholders = status.get("server_placeholders")
+        if isinstance(placeholders, list) and placeholders:
+            notes.append(("new_feature_unsupported", ",".join(str(n) for n in placeholders)[:200]))
+        return notes
+
+    # ----- last version that worked, and going back to it
+    def _record_good(self, state: dict, version: str, status: dict) -> None:
+        if status.get("logged_in") is not True or status.get("iot_connected") is not True:
+            return
+        if status.get("core") != version or status.get("shim") != self.shim_version:
+            return
+        if core_version_tuple(version) is None or version in BLOCKED:
+            return
+        good = [item for item in state.get("last_good", []) if isinstance(item, dict)]
+        if good and good[-1].get("core") == version:
+            return
+        good = [item for item in good if item.get("core") != version]
+        good.append({"core": version, "hass_nabucasa": status.get("hass_nabucasa"),
+                     "shim": self.shim_version, "build": self.build, "at": now()})
+        state["last_good"] = good[-3:]
+        self._save(state)
+
+    def _bad(self, state: dict, version: str, kind: str) -> None:
+        """Cloud is off on this Core until an app update; remember it for the rollback offer."""
+        if state.get("bad") != {"core": version, "kind": kind}:
+            state["bad"] = {"core": version, "kind": kind}
+            self._save(state)
+
+    def rollback_target(self, state: dict | None = None, version: str | None = None) -> str | None:
+        """The newest earlier Core on which Cloud worked here, while Cloud is off on this one."""
+        state = state if state is not None else self._load()
+        bad = state.get("bad") or {}
+        try:
+            version = version or self.supervisor.core_version()
+        except Exception:  # noqa: BLE001
+            return None
+        current = core_version_tuple(version)
+        if current is None or bad.get("core") != version:
+            return None
+        status = self.shim_status() or {}
+        if status.get("state") == "running" and status.get("core") == version:
+            return None  # Cloud works on this Core after all
+        if f"{version}:{self.build}" in (state.get("rollback_done") or {}):
+            return None
+        options = [item.get("core") for item in state.get("last_good", []) if isinstance(item, dict)]
+        options = [core for core in options if core not in BLOCKED and core_version_tuple(core)
+                   and core_version_tuple(core) < current]
+        return max(options, key=core_version_tuple) if options else None
+
+    def rollback(self) -> dict:
+        """Owner pressed "Go back": install the last Core on which Cloud worked (manual only)."""
+        if not self.lock.acquire(blocking=False):
+            raise Refused("busy")
+        try:
+            if not self.installed():
+                raise Refused("not_installed")
+            state = self._load()
+            version = self.supervisor.core_version()
+            target = self.rollback_target(state, version)
+            if target is None:
+                raise Refused("no_rollback")
+            if target in BLOCKED or core_version_tuple(target) is None:
+                raise Refused("no_rollback")
+            if self.supervisor.busy():
+                raise Refused("busy_backup")
+            # Recorded first, so a crash or timeout can never start a second one.
+            state.setdefault("rollback_done", {})[f"{version}:{self.build}"] = now()
+            state["rollback"] = {"from": version, "to": target, "app": self.app_version, "at": now()}
+            for table in ("restarts", "waiting"):
+                state.setdefault(table, {}).pop(f"{target}:{self.build}", None)
+            state["notified"], state["odd"] = {}, 0
+            self._save(state)
+            threading.Thread(target=self._core_update, args=(target,), name="selfhost_rollback",
+                             daemon=True).start()
+            return self._event("rollback_started", to=target)
+        finally:
+            self.lock.release()
+
+    def _core_update(self, version: str) -> None:
+        try:
+            self.supervisor.core_update(version)
+        except Exception as err:  # noqa: BLE001 - confirmed (or not) by the next passes
+            cause = err.__cause__ or err
+            if isinstance(cause, TimeoutError) or "timed out" in str(cause):
+                # Supervisor keeps working on it; the next passes confirm it.
+                self._event("rollback_running", to=version, note="timeout")
+                return
+            # Refused or failed: stop waiting, and let the owner try again.
+            with self.lock:
+                state = self._load()
+                record = state.get("rollback")
+                if isinstance(record, dict) and record.get("to") == version and not record.get("done"):
+                    record["gave_up"] = now()
+                    (state.get("rollback_done") or {}).pop(f"{record.get('from')}:{self.build}", None)
+                    self._save(state)
+            self._event("rollback_failed", to=version, note=type(err).__name__)
+
+    def _confirm_rollback(self, state: dict, version: str) -> None:
+        record = state.get("rollback")
+        if isinstance(record, dict) and record.get("to") == version and not record.get("done"):
+            record["done"] = now()
+            # The gate keeps holding the version that failed until a newer app.
+            state.setdefault("failed_versions", {})[record["from"]] = record.get("app", self.app_version)
+            self._save(state)
+
+    def failed_versions(self) -> dict:
+        try:
+            failed = self._load().get("failed_versions") or {}
+            return failed if isinstance(failed, dict) else {}
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def _cause(self, state: dict, version: str) -> str:
+        """Why Core did not load the shim, as a fixed code; read once per Core and build."""
+        causes = state.setdefault("causes", {})
+        key = f"{version}:{self.build}"
+        if key in causes:
+            return causes[key]
+        cause = "unknown"
+        try:
+            config = self.supervisor.core_config() or {}
+            if config.get("recovery_mode") or config.get("safe_mode"):
+                cause = "recovery_mode"
+            else:
+                log = self.supervisor.core_log()
+                for pattern, code in (("Invalid config for 'cloud'", "invalid_cloud_config"),
+                                      ("Invalid config for [cloud]", "invalid_cloud_config"),
+                                      ("Unable to import component cloud", "import_failed"),
+                                      ("Error loading custom_components.cloud", "import_failed"),
+                                      ("Setup failed for custom integration 'cloud'", "setup_failed")):
+                    if pattern in log:
+                        cause = code
+                        break
+        except Exception:  # noqa: BLE001 - unknown is fine
+            cause = "unknown"
+        causes.clear()
+        causes[key] = cause
+        self._save(state)
+        return cause
 
     @staticmethod
     def _offline(status: dict) -> bool:
@@ -677,12 +1009,26 @@ class Manager:
         return self._event("restarted", why=why, detail=detail)
 
     def _notify(self, state: dict, kind: str, reason: str = "") -> None:
-        notified = state.setdefault("notified", {})
-        if notified.get(kind) == reason:
+        # One notification slot: remember only what it shows now, so any
+        # change (including back to an earlier message) is sent again.
+        if state.get("notified") == {kind: reason}:
             return
-        notified[kind] = reason
+        state["notified"] = {kind: reason}
         self._save(state)
-        text = MESSAGES.get(kind, MESSAGES["needs_repair"])
+        text = list(MESSAGES.get(kind, MESSAGES["needs_repair"]))
+        extra = []
+        if kind in UPDATE_KINDS:
+            try:
+                if self.supervisor.app_info().get("update_available") is True:
+                    extra.append(APP_UPDATE)
+            except Exception:  # noqa: BLE001 - the plain text still helps
+                pass
+        if kind in ("needs_update", "shim_not_loaded"):
+            target = self.rollback_target(state)
+            if target:
+                extra.append(tuple(part.format(version=target) for part in ROLLBACK))
+        for addition in extra:
+            text = [f"{base} {more}" for base, more in zip(text, addition)]
         self._safe(self.supervisor.notify, "Self-hosted Cloud",
                    "\n\n".join(text) + f"\n\n(code: {kind}{':' + reason if reason else ''})", NOTIFICATION_ID)
 

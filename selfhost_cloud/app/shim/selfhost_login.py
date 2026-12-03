@@ -24,28 +24,13 @@ import urllib.request
 from botocore.exceptions import ClientError
 import jwt
 
+# Every attribute hass-nabucasa may use on the object the factory returns;
+# selfhost_rules refuses or degrades when the SDK uses anything else.
+from .selfhost_rules import SUPPORTED_CALLS  # noqa: F401
+
 AUDIENCE = "ha-cloud-clone"
 TIMEOUT = 15
 MAX_RESPONSE = 65536
-
-# Every attribute hass-nabucasa may use on the object the factory returns.
-# The guard refuses to start Cloud if the SDK uses anything else.
-SUPPORTED_CALLS = frozenset(
-    {
-        "access_token",
-        "authenticate",
-        "check_token",
-        "client",
-        "client_id",
-        "id_token",
-        "initiate_forgot_password",
-        "refresh_token",
-        "register",
-        "renew_access_token",
-        "respond_to_software_token_mfa_challenge",
-    }
-)
-
 
 @dataclass(frozen=True)
 class Settings:
@@ -65,10 +50,24 @@ def _unsupported(*_args, **_kwargs):
     raise error("NotSupported", "Accounts are managed by the server administrator.")
 
 
+def _fallback(name: str):
+    """Any call a newer SDK adds gets a handled "not supported" error.
+
+    NotSupported is not one of hass-nabucasa's known AWS codes, so it maps to
+    an unknown error: never a logout. Private names stay AttributeError.
+    """
+    if name.startswith("_"):
+        raise AttributeError(name)
+    return _unsupported
+
+
 class _AccountService:
     """Stands in for the boto3 Cognito client; account changes are server-side."""
 
     resend_confirmation_code = staticmethod(_unsupported)
+
+    def __getattr__(self, name: str):
+        return _fallback(name)
 
 
 class LocalCognito:
@@ -77,6 +76,9 @@ class LocalCognito:
     client_id = "selfhost"
     register = staticmethod(_unsupported)
     respond_to_software_token_mfa_challenge = staticmethod(_unsupported)
+
+    def __getattr__(self, name: str):
+        return _fallback(name)
 
     def __init__(
         self,
