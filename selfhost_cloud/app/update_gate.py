@@ -30,6 +30,7 @@ BLOCKED = frozenset({"2026.11.2"})
 NOTIFICATION_ID = "selfhost_cloud_update_hold"
 CORE_RAW = "https://raw.githubusercontent.com/home-assistant/core/{version}/homeassistant/components/cloud/{name}"
 PYPI = "https://pypi.org/pypi/hass-nabucasa/{version}/json"
+SNITUN_PYPI = "https://pypi.org/pypi/snitun/{version}/json"
 VERSION = re.compile(r"\d{4}\.\d{1,2}\.\d{1,3}(?:b\d{1,3})?")
 MAX_WHEEL = 5 * 1024 ** 2
 MAX_FILE = 1024 ** 2
@@ -96,7 +97,30 @@ def _json(body: bytes):
 
 def sdk_files(version: str, get=fetch) -> dict[str, str]:
     """hass_nabucasa/*.py of a release, read from the PyPI wheel in memory."""
-    meta = _json(get(PYPI.format(version=version), MAX_FILE * 4))
+    return wheel_files(_json(get(PYPI.format(version=version), MAX_FILE * 4)), "hass_nabucasa", get)
+
+
+def snitun_default(sdk_version: str, get=fetch) -> int | None:
+    """The tunnel protocol the snitun pinned by this hass-nabucasa uses by default, or None."""
+    meta = _json(get(PYPI.format(version=sdk_version), MAX_FILE * 4))
+    pin = None
+    for requirement in ((meta.get("info") or {}).get("requires_dist") or []) if isinstance(meta, dict) else []:
+        match = re.fullmatch(r"snitun\s*\(?\s*==\s*([0-9][0-9A-Za-z.+-]{0,40})\s*\)?\s*(;.*)?", str(requirement).strip())
+        if match:
+            pin = match.group(1)
+    if pin is None:
+        return None
+    files = wheel_files(_json(get(SNITUN_PYPI.format(version=pin), MAX_FILE * 4)), "snitun", get)
+    for name, text in sorted(files.items()):
+        if name.startswith("utils"):
+            match = re.search(r"^DEFAULT_PROTOCOL_VERSION\s*(?::[^=\n]*)?=\s*(\d{1,3})\s*$", text, re.M)
+            if match:
+                return int(match.group(1))
+    return None
+
+
+def wheel_files(meta, package: str, get=fetch) -> dict[str, str]:
+    """<package>/*.py from the py3-none-any wheel a PyPI JSON names, checked against its sha256."""
     for item in meta.get("urls", []) if isinstance(meta, dict) else []:
         name, digest = str(item.get("filename", "")), (item.get("digests") or {}).get("sha256", "")
         if name.endswith("-py3-none-any.whl") and re.fullmatch(r"[0-9a-f]{64}", str(digest)) \
@@ -108,19 +132,23 @@ def sdk_files(version: str, get=fetch) -> dict[str, str]:
             try:
                 with zipfile.ZipFile(io.BytesIO(body)) as archive:
                     for info in archive.infolist():
-                        if re.fullmatch(r"hass_nabucasa/[A-Za-z0-9_/]+\.py", info.filename) \
+                        if re.fullmatch(rf"{package}/[A-Za-z0-9_/]+\.py", info.filename) \
                                 and ".." not in info.filename:
                             if info.file_size > MAX_WHEEL:
                                 raise Inconclusive("file_too_large")
-                            files[info.filename[len("hass_nabucasa/"):]] = archive.read(info).decode("utf-8", "replace")
+                            files[info.filename[len(package) + 1:]] = archive.read(info).decode("utf-8", "replace")
             except zipfile.BadZipFile:
                 raise Inconclusive("bad_wheel") from None
             return files
     raise Inconclusive("no_wheel")
 
 
-def evaluate(version: str, get=fetch, sdk_cache: dict | None = None) -> list[str]:
-    """Every reason the shim would report on that Core; [] means Cloud keeps working."""
+def evaluate(version: str, get=fetch, sdk_cache: dict | None = None, server_max: int | None = None) -> list[str]:
+    """Every reason the shim would report on that Core; [] means Cloud keeps working.
+
+    server_max: the newest tunnel protocol the owner's server speaks (from its
+    service list), used only when the SDK ignores the protocol the server sends.
+    """
     if version in BLOCKED:
         return ["blocked_version"]
     manifest = _json(get(CORE_RAW.format(version=version, name="manifest.json"), MAX_FILE))
@@ -131,12 +159,34 @@ def evaluate(version: str, get=fetch, sdk_cache: dict | None = None) -> list[str
         if pin not in cache:
             cache[pin] = sdk_check.check_sdk(sdk_files(pin, get))
         reasons += cache[pin]
+        if "snitun_protocol_not_read" in cache[pin] and type(server_max) is int:
+            key = f"snitun@{pin}"
+            if key not in cache:
+                try:
+                    cache[key] = snitun_default(pin, get)
+                except Inconclusive:
+                    # Keep the other findings; this one is looked at again next time.
+                    reasons.append("snitun_unchecked")
+                    return reasons
+            if cache[key] is None:
+                # The tunnel package was read but its protocol could not be
+                # found: treat as a risk (held until an app update knows it).
+                reasons.append("remote_access_at_risk")
+                return reasons
+            if type(cache[key]) is int and cache[key] > server_max:
+                # The tunnel would ask for a protocol the server does not speak.
+                reasons.append("remote_access_at_risk")
     return reasons
 
 
 class Gate:
-    def __init__(self, supervisor, data: Path, app_version: str, get=fetch) -> None:
+    def __init__(self, supervisor, data: Path, app_version: str, get=fetch, failed=None, server=None) -> None:
         self.supervisor, self.data, self.app_version, self.get = supervisor, Path(data), app_version, get
+        # Versions this home went back from, with the app version that failed
+        # on them (the manager's rollback record): held until a newer app.
+        self.failed = failed or dict
+        # What the owner's server reported about its tunnel ({"max_protocol": n}).
+        self.server = server or dict
 
     def _load(self) -> dict:
         try:
@@ -175,6 +225,12 @@ class Gate:
         found.sort(key=lambda item: item.get("entity_id") != "update.home_assistant_core_update")
         return found[0] if found else None
 
+    def _failed_here(self, version: str) -> bool:
+        try:
+            return self.failed().get(version) == self.app_version
+        except Exception:  # noqa: BLE001 - the static verdict still applies
+            return False
+
     def _notify(self, state: dict, key: str, text: tuple, **values) -> None:
         if state.get("notified") == key:
             return
@@ -192,6 +248,14 @@ class Gate:
         verdicts = state.setdefault("verdicts", {})
         held = state.setdefault("held", {})
         result = {"installed": installed, "latest": latest}
+        # The server's tunnel facts appear in the shim status only some of the
+        # time (not right after a start); learn them on every pass, keep the last.
+        try:
+            seen = (self.server() or {}).get("max_protocol")
+        except Exception:  # noqa: BLE001 - unknown server: no tunnel check
+            seen = None
+        if type(seen) is int:
+            state["server_max"] = seen
         try:
             if installed in BLOCKED:
                 self._notify(state, f"installed:{installed}", BLOCKED_INSTALLED, version=installed)
@@ -202,7 +266,10 @@ class Gate:
                 self._dismiss(state)
                 result["state"] = "no_update"
                 return result
+            server_max = state.get("server_max") if type(state.get("server_max")) is int else None
             key = f"{latest}@{self.app_version}"
+            if server_max is not None:
+                key += f"#{server_max}"
             if key not in verdicts:
                 retry = state.setdefault("retry_after", {})
                 if retry.get(latest, 0) > time.time():
@@ -211,15 +278,32 @@ class Gate:
                 try:
                     # SDK results depend on this app's rules, so they are kept per app version.
                     cache = state.setdefault("sdk", {}).setdefault(self.app_version, {})
-                    verdicts[key] = evaluate(latest, self.get, cache)
-                    retry.pop(latest, None)
+                    found = evaluate(latest, self.get, cache, server_max)
+                    result["reasons"] = found
+                    if "snitun_unchecked" in found:
+                        retry[latest] = time.time() + RETRY_SECONDS
+                        others = [r for r in sdk_check.blocking(found) if r != "snitun_unchecked"]
+                        if not others and not self._failed_here(latest):
+                            # Only the tunnel check is missing: undecided. Keep any
+                            # hold as it is and look again later.
+                            result["state"] = "unchecked"
+                            return result
+                        if others:
+                            # Held for another reason anyway; no need to look again.
+                            verdicts[key] = [r for r in found if r != "snitun_unchecked"]
+                    else:
+                        verdicts[key] = found
+                        retry.pop(latest, None)
                 except Inconclusive as err:
                     LOG.info("Could not check Home Assistant %s yet (%s)", latest, err)
                     retry[latest] = time.time() + RETRY_SECONDS
                     result["state"] = "unchecked"
                     return result
-            stops = sdk_check.blocking(verdicts[key])
-            result["reasons"] = verdicts[key]
+            reasons = list(verdicts[key]) if key in verdicts else list(result["reasons"])
+            if self._failed_here(latest):
+                reasons.append("failed_on_this_home")
+            stops = sdk_check.blocking(reasons)
+            result["reasons"] = reasons
             if not stops:
                 self._release(state, held, keep=None)
                 self._dismiss(state)
@@ -230,7 +314,8 @@ class Gate:
             return result
         finally:
             # Keep the file small: only the verdicts of the current app version.
-            state["verdicts"] = {k: v for k, v in verdicts.items() if k.endswith("@" + self.app_version)}
+            state["verdicts"] = {k: v for k, v in verdicts.items()
+                                 if k.split("#", 1)[0].endswith("@" + self.app_version)}
             sdk = state.get("sdk")
             state["sdk"] = {self.app_version: sdk.get(self.app_version, {})} if isinstance(sdk, dict) else {}
             self._save(state)

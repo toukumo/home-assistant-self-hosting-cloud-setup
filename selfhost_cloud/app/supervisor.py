@@ -60,11 +60,48 @@ class Supervisor:
     def core_version(self) -> str:
         return str(self.core_info().get("version", ""))
 
-    def core_running(self) -> bool:
+    def core_config(self) -> dict | None:
+        """Core's /api/config (state, recovery_mode, safe_mode), or None."""
         try:
-            return self._call("/core/api/config", timeout=20).get("state") == "RUNNING"
+            result = self._call("/core/api/config", timeout=20)
         except SupervisorError:
-            return False
+            return None
+        return result if isinstance(result, dict) else None
+
+    def core_running(self) -> bool:
+        return (self.core_config() or {}).get("state") == "RUNNING"
+
+    def core_log(self, limit: int = 1024 * 1024) -> str:
+        """The start of Core's log since its latest boot, as plain text (never sent anywhere)."""
+        if not self.token:
+            raise SupervisorError("Supervisor token unavailable")
+        request = urllib.request.Request(self.base + "/core/logs/latest", headers={
+            "Authorization": "Bearer " + self.token, "Accept": "text/plain"})
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return response.read(limit).decode("utf-8", "replace")
+        except urllib.error.HTTPError as err:
+            err.close()
+            raise SupervisorError(f"GET /core/logs/latest failed ({err.code})") from None
+        except OSError as err:
+            raise SupervisorError("GET /core/logs/latest failed") from err
+
+    def app_info(self) -> dict:
+        """This app's own info (version, version_latest, update_available)."""
+        return self.api("/addons/self/info")
+
+    def core_update(self, version: str) -> None:
+        """Install exactly this Core version; Supervisor makes a backup first.
+
+        This can take many minutes (backup, download, start); callers run it
+        in the background and confirm the result through core_info().
+        """
+        self.api_long("/core/update", {"version": version, "backup": True})
+
+    def api_long(self, path: str, body: dict) -> None:
+        result = self._call(path, "POST", body, timeout=3600)
+        if not isinstance(result, dict) or result.get("result") != "ok":
+            raise SupervisorError(f"POST {path} rejected")
 
     def core_state(self, entity_id: str) -> dict | None:
         """One entity state from Core, or None when it does not exist."""
