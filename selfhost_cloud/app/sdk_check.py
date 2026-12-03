@@ -13,12 +13,18 @@ from pathlib import Path
 import re
 
 HERE = Path(__file__).resolve().parent
-RULES_PATHS = (HERE / "shim/selfhost_rules.py",  # in the app image
-               HERE.parents[2] / "thin_cloud/custom_components/cloud/selfhost_rules.py")  # in the repository
+
+
+def rules_paths(here: Path) -> list[Path]:
+    """Where selfhost_rules.py is: app/shim in the image (/app/shim), or the shim in the repository."""
+    paths = [here / "shim/selfhost_rules.py"]
+    if len(here.parents) > 2:  # /app has only one parent
+        paths.append(here.parents[2] / "thin_cloud/custom_components/cloud/selfhost_rules.py")
+    return paths
 
 
 def _load_rules():
-    for path in RULES_PATHS:
+    for path in rules_paths(HERE):
         if path.is_file():
             spec = importlib.util.spec_from_file_location("selfhost_rules", path)
             module = importlib.util.module_from_spec(spec)

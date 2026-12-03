@@ -3,5 +3,5 @@ RUN python -m pip install --no-cache-dir cryptography==50.0.2 PyYAML==6.0.3 \
     && python -m pip uninstall --yes pip
 WORKDIR /app
 COPY app/ /app/
-ENV SELFHOST_APP_VERSION=1.7.0
+ENV SELFHOST_APP_VERSION=1.7.1
 CMD ["python", "-B", "/app/main.py"]
