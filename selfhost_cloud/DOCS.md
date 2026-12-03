@@ -13,6 +13,7 @@ Connects the built-in Home Assistant Cloud to your own Cloud server and keeps it
 - Installs a small `custom_components/cloud` that only changes where Cloud signs in. Everything else is the built-in Cloud.
 - Every five minutes it checks those files and the Cloud status, puts back anything missing and restarts Home Assistant at most once per update.
 - If Home Assistant changes in a way the app does not know yet, Cloud stays stopped so your login is safe, and a notification asks you to update this app.
+- Before you install a Home Assistant update, the app reads that release's public Cloud files (GitHub and PyPI; nothing about your home is sent) and checks them against the same rules. If Cloud would stop, it presses **Skip** on that update for you and explains why; Home Assistant keeps running as it is. When an app update supports that version, the update is offered again by itself. A skip you set yourself is never undone. To install a held update anyway: **Settings → Updates → Show skipped**.
 
 ## Voice services (optional)
 
@@ -39,3 +40,5 @@ If the older copy sends Cloud voice to your own speech services, those settings 
 3. **설정 → Home Assistant Cloud**에서 받은 계정으로 로그인합니다.
 
 앱은 5분마다 상태를 확인하고, 업데이트 뒤 문제가 있으면 스스로 복구합니다. 알 수 없는 변경이면 로그인을 보호하려고 Cloud를 멈추고 앱 업데이트를 알립니다.
+
+Home Assistant 업데이트가 뜨면, 설치하기 전에 앱이 그 버전의 공개 Cloud 파일(GitHub·PyPI, 집 정보는 보내지 않음)을 같은 규칙으로 검사합니다. Cloud가 멈출 버전이면 그 업데이트를 대신 **건너뛰기**하고 이유를 알립니다. Home Assistant는 지금 버전으로 계속 동작합니다. 앱 업데이트가 그 버전을 지원하면 업데이트가 저절로 다시 표시됩니다. 직접 건너뛴 업데이트는 건드리지 않습니다. 그래도 설치하려면 **설정 → 업데이트 → 건너뛴 항목 표시**에서 설치하세요.

@@ -14,6 +14,7 @@ import threading
 from connection import probe_voice
 from manager import Manager, Refused
 from supervisor import Supervisor
+from update_gate import Gate
 
 INGRESS_PEER = "172.30.32.2"
 MAX_BODY = 65536
@@ -216,6 +217,20 @@ def watch(manager: Manager, stop: threading.Event) -> None:
         stop.wait(INTERVAL)
 
 
+def guard_updates(manager: Manager, gate: Gate, stop: threading.Event) -> None:
+    """Check each Core update Home Assistant offers before the owner installs it."""
+    stop.wait(90)
+    while not stop.is_set():
+        try:
+            if manager.installed():
+                result = gate.run()
+                if result.get("state") not in ("no_update", "compatible"):
+                    LOG.info("update check: %s %s", result.get("latest"), result.get("state"))
+        except Exception:  # noqa: BLE001 - keep checking
+            LOG.exception("update check failed")
+        stop.wait(INTERVAL)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     here = Path(__file__).resolve().parent
@@ -228,6 +243,8 @@ def main() -> None:
         LOG.warning("Could not enable start on boot, watchdog and auto update")
     stop = threading.Event()
     threading.Thread(target=watch, args=(manager, stop), daemon=True).start()
+    gate = Gate(supervisor, Path("/data"), os.environ.get("SELFHOST_APP_VERSION", "dev"))
+    threading.Thread(target=guard_updates, args=(manager, gate, stop), daemon=True).start()
     server = Server(("0.0.0.0", 8099), Handler)
     server.token = secrets.token_urlsafe(32)
     server.manager = manager
