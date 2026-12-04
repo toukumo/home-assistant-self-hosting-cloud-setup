@@ -38,7 +38,7 @@ NOTIFICATION_ID = "selfhost_cloud_shim"
 VOICE_NOTIFICATION_ID = "selfhost_cloud_voice"
 # Same as selfhost_guard.SHIM_VERSION (a test keeps them equal); used only
 # when selfhost_guard itself cannot be imported.
-SHIM_VERSION = "1.5.0"
+SHIM_VERSION = "1.5.1"
 SERVER_CHECK_SECONDS = 3600
 
 
@@ -237,14 +237,38 @@ def _fallback_status(config_dir: str, detail: str) -> None:
 
 
 def _turn_off_alexa(hass: HomeAssistant) -> None:
-    """Alexa is not offered by the self-hosted server; keep it switched off."""
+    """Alexa is not offered by the self-hosted server; keep it switched off.
+
+    Home Assistant itself can turn it on (for example the "Set up Amazon Alexa"
+    button of the Link setup guide since 2026.12). A request to turn it on is
+    changed to off before it is saved, so Core's Alexa code never starts. As a
+    backstop it is also switched off at start, on every connect and after any
+    preference change.
+    """
     try:
         prefs = hass.data[_builtin.DATA_CLOUD].client.prefs
+        update = prefs.async_update
+
+        async def _update_without_alexa(*args, **changes):
+            if changes.get("alexa_enabled") is True:
+                changes["alexa_enabled"] = False
+            return await update(*args, **changes)
+
+        prefs.async_update = _update_without_alexa
+
+        async def _switch_off(_prefs=None) -> None:
+            try:
+                if prefs.alexa_enabled:
+                    await update(alexa_enabled=False)
+            except Exception as err:  # noqa: BLE001 - never disturb Link
+                _LOGGER.debug("Could not switch Alexa off: %s", err)
 
         async def _connected(state) -> None:
-            if state is _builtin.CloudConnectionState.CLOUD_CONNECTED and prefs.alexa_enabled:
-                await prefs.async_update(alexa_enabled=False)
+            if state is _builtin.CloudConnectionState.CLOUD_CONNECTED:
+                await _switch_off()
 
         _builtin.async_listen_connection_change(hass, _connected)
+        prefs.async_listen_updates(_switch_off)
+        hass.async_create_task(_switch_off())
     except (AttributeError, KeyError) as err:
         _LOGGER.debug("Alexa preference hook unavailable: %s", err)
