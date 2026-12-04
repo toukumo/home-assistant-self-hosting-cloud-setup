@@ -27,7 +27,7 @@ import tempfile
 import types
 from urllib.parse import urlsplit
 
-SHIM_VERSION = "1.5.0"
+SHIM_VERSION = "1.5.1"
 BUILTIN = "homeassistant.components.cloud"
 SETTINGS_DIR = "selfhost"
 SETTINGS_FILE = "cloud.json"
