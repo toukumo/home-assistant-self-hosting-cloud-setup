@@ -32,7 +32,12 @@ AWS_MODULES = frozenset({"pycognito", "boto3", "botocore"})
 # Error classes only (except clauses, isinstance); they build no client.
 ALLOWED_IMPORTS = frozenset({"botocore.exceptions", "pycognito.exceptions"})
 AWS_TEXT = ("amazonaws.com", "cognito-idp")
-AWS_REGEX = re.compile(r"cognito|boto|amazonaws", re.I)
+# For files the checker's Python cannot parse: imports of AWS libraries (other
+# than their exception classes), the login factory helpers, dynamic imports and
+# AWS endpoints. Mentions such as "CognitoAuth" or "cognito:username" are fine.
+AWS_TEXT_USE = re.compile(
+    r"^[ \t]*(?:import|from)[ \t]+(?!(?:botocore|pycognito)\.exceptions\b)(?:aws\w*|\w*boto\w*|\w*cognito\w*)\b"
+    r"|_create_cognito_client|_cached_cognito|__import__|importlib|amazonaws|cognito-idp", re.I | re.M)
 DEV_TABLES = ("DEFAULT_SERVERS", "DEFAULT_VALUES")
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
@@ -364,10 +369,20 @@ def check_sources(files: dict[str, str], development: bool = True) -> tuple[list
         except (SyntaxError, ValueError):
             parsed = None
         if parsed is None:
-            if AWS_REGEX.search(text):  # stricter text rule
+            # Usually newer Python syntax than the checker runs (the app's own
+            # Python can lag behind Core's). Text rules: stricter on AWS, and any
+            # Nabu Casa domain except the account portal link counts.
+            if AWS_TEXT_USE.search(text):
                 blocking.append("sdk_uses_aws:" + name)
-            if re.search(r"[a-z0-9-]\.nabucasa\.com", text, re.I):
-                blocking.append("sdk_foreign_host:" + name)
+            plain = NABUCASA_LINK.sub("", text).lower()
+            hosts = sorted({domain for domain in NABUCASA_DOMAINS if domain in plain})
+            if hosts:
+                blocking.append(f"sdk_foreign_host:{name}:" + ",".join(hosts))
+            reads = re.sub(r"^[ \t]*from[ \t]+[.\w]+[ \t]+import[ \t]+(?:\([^)]*\)|[^\n]*)", "", text, flags=re.M)
+            reads = re.sub(r"\b(?:%s)\[mode\]" % "|".join(DEV_TABLES), "", reads)
+            if name != "const.py" and re.search(r"\b(?:%s)\b" % "|".join(DEV_TABLES), reads):
+                # The production tables may only be read as TABLE[mode].
+                blocking.append("sdk_dev_defaults:production_table:" + name)
             continue
         if name != module and _uses_aws(parsed):
             blocking.append("sdk_uses_aws:" + name)

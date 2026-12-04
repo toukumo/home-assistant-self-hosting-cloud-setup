@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import secrets
 import threading
+import time
 
 from connection import probe_voice
 from manager import Manager, Refused
@@ -229,15 +230,39 @@ def watch(manager: Manager, stop: threading.Event) -> None:
         try:
             event = manager.tick()
             LOG.info("watch: %s", event.get("state"))
+            started = manager.fast_app_update(event)
+            if started:
+                LOG.info("Cloud is down; installing Self-hosted Cloud %s now", started)
         except Exception:  # noqa: BLE001 - keep watching
             LOG.exception("watch pass failed")
         stop.wait(INTERVAL)
 
 
+# How often to ask Home Assistant to look for new Core and OS versions. Supervisor
+# itself looks only once a day; looking hourly lets the update check below see a
+# new release within the hour.
+VERSION_REFRESH_SECONDS = 3600
+CORE_UPDATE_ENTITY = "update.home_assistant_core_update"
+
+
+def refresh_versions(supervisor) -> None:
+    # A requested (not scheduled) refresh of the Core update entity makes Home
+    # Assistant ask Supervisor to reload its version information.
+    supervisor.call_service("homeassistant", "update_entity", {"entity_id": CORE_UPDATE_ENTITY})
+
+
 def guard_updates(manager: Manager, gate: Gate, stop: threading.Event) -> None:
     """Check each Core update Home Assistant offers before the owner installs it."""
     stop.wait(90)
+    refreshed = float("-inf")
     while not stop.is_set():
+        if time.monotonic() - refreshed >= VERSION_REFRESH_SECONDS:
+            refreshed = time.monotonic()
+            try:
+                refresh_versions(gate.supervisor)
+                stop.wait(30)  # let Supervisor fetch the version list first
+            except Exception:  # noqa: BLE001 - Supervisor's daily check still runs
+                LOG.info("Could not ask Home Assistant to look for new versions")
         try:
             if manager.installed():
                 result = gate.run()
