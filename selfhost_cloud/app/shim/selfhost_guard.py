@@ -27,7 +27,7 @@ import tempfile
 import types
 from urllib.parse import urlsplit
 
-SHIM_VERSION = "1.4.2"
+SHIM_VERSION = "1.5.0"
 BUILTIN = "homeassistant.components.cloud"
 SETTINGS_DIR = "selfhost"
 SETTINGS_FILE = "cloud.json"
@@ -314,7 +314,7 @@ def patch(cognito_auth, settings) -> None:
     cached = getattr(module, "_cached_cognito", None)
     if cached is not None and not getattr(cached, "__selfhost__", False):
         def _cached_cognito(*_args, **_kwargs):
-            raise login.error("NotSupported", "The AWS login client is disabled by Self-hosted Cloud.")
+            raise login.error("NotSupported", "The AWS login client is disabled by Self-hosted Link.")
 
         _cached_cognito.__selfhost__ = True
         module._cached_cognito = _cached_cognito

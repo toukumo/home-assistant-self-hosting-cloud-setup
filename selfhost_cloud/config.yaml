@@ -1,7 +1,7 @@
-name: Self-hosted Cloud
-version: 1.8.2
+name: Self-hosted Link
+version: 1.9.0
 slug: selfhost_cloud
-description: Use Home Assistant Link (Cloud) with your own server and keep it working after updates
+description: Use Home Assistant Link (called Home Assistant Cloud before 2026.12) with your own server and keep it working after updates
 url: https://github.com/toukumo/Home-Assistant-Self-Hosting-Cloud
 arch:
   - amd64
@@ -12,7 +12,7 @@ init: false
 ingress: true
 ingress_port: 8099
 panel_icon: mdi:cloud-check-outline
-panel_title: Self-hosted Cloud
+panel_title: Self-hosted Link
 panel_admin: true
 hassio_api: true
 hassio_role: homeassistant

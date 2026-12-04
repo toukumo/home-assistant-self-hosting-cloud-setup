@@ -1,16 +1,16 @@
-# Self-hosted Cloud apps
+# Self-hosted Link apps (formerly Self-hosted Cloud)
 
 | App | Use |
 |---|---|
-| **Self-hosted Cloud** (`selfhost_cloud`) | Recommended for new setups. Uses the built-in Home Assistant Cloud, changes only where it signs in, and repairs itself after Home Assistant updates. |
+| **Self-hosted Link** (`selfhost_cloud`, formerly Self-hosted Cloud) | Recommended for new setups. Uses the built-in Home Assistant Link (formerly Home Assistant Cloud), changes only where it signs in, and repairs itself after Home Assistant updates. |
 | Self-hosted Cloud setup (`selfhost_cloud_setup`) | Older installer for Core 2026.10.4. Kept for existing installs; do not install both. |
 
-Setup with the recommended app: add this repository, install and start **Self-hosted Cloud**, open it,
+Setup with the recommended app: add this repository, install and start **Self-hosted Link**, open it,
 choose the `ha-connection.json` file from your server administrator and press **Connect**.
 After Home Assistant restarts, sign in under Settings 竊・Home Assistant Cloud.
 
-Already using the older setup app or another self-hosted Cloud copy? Install **Self-hosted Cloud** and press
-**Move to this app**: your Cloud login and `configuration.yaml` stay, the older copy is kept aside, and **Undo move**
+Already using the older setup app or another self-hosted Cloud copy? Install **Self-hosted Link** and press
+**Move to this app**: your Link login and `configuration.yaml` stay, the older copy is kept aside, and **Undo move**
 puts it back. Local voice settings (your own Wyoming speech-to-text and text-to-speech) move too, and can be set,
 checked and changed later under **Voice services** in the app.
 

@@ -67,73 +67,73 @@ NEEDS_CONFIG = {"cloud_mode", "api_server_mismatch"}
 # not fixed by Repair, so they never tell the user to press it.
 MESSAGES = {
     "needs_update": (
-        "Home Assistant changed in a way this app does not support, so Cloud is paused to keep your login "
-        "safe. Home Assistant itself keeps working. Cloud stays off until a newer Self-hosted Cloud app "
+        "Home Assistant changed in a way this app does not support, so Link is paused to keep your login "
+        "safe. Home Assistant itself keeps working. Link stays off until a newer Self-hosted Link app "
         "supports this version (automatic updates install it if one is released).",
-        "Home Assistant이 이 앱이 지원하지 않는 방식으로 바뀌어, 로그인을 보호하려고 Cloud를 멈췄습니다. "
-        "Home Assistant 자체는 그대로 동작합니다. 이 버전을 지원하는 새 Self-hosted Cloud 앱이 나오기 전까지 "
-        "Cloud는 꺼져 있습니다(새 앱이 나오면 자동 업데이트가 설치합니다).",
-        "Home Assistant がこのアプリの未対応の形で変わったため、ログインを守るため Cloud を停止しました。"
-        "Home Assistant 自体はそのまま動作します。このバージョンに対応した新しい Self-hosted Cloud アプリが出るまで "
-        "Cloud はオフのままです(出た場合は自動更新でインストールされます)。"),
+        "Home Assistant가 이 앱이 지원하지 않는 방식으로 바뀌어, 로그인을 보호하려고 Link를 멈췄습니다. "
+        "Home Assistant 자체는 그대로 동작합니다. 이 버전을 지원하는 새 Self-hosted Link 앱이 나오기 전까지 "
+        "Link는 꺼져 있습니다(새 앱이 나오면 자동 업데이트가 설치합니다).",
+        "Home Assistant がこのアプリの未対応の形で変わったため、ログインを守るため Link を停止しました。"
+        "Home Assistant 自体はそのまま動作します。このバージョンに対応した新しい Self-hosted Link アプリが出るまで "
+        "Link はオフのままです(出た場合は自動更新でインストールされます)。"),
     "needs_config": (
-        "The cloud: section of configuration.yaml no longer matches your server. Open the Self-hosted Cloud "
+        "The cloud: section of configuration.yaml no longer matches your server. Open the Self-hosted Link "
         "app for details; nothing was changed.",
-        "configuration.yaml의 cloud: 설정이 서버와 맞지 않습니다. Self-hosted Cloud 앱에서 자세한 내용을 "
+        "configuration.yaml의 cloud: 설정이 서버와 맞지 않습니다. Self-hosted Link 앱에서 자세한 내용을 "
         "확인하세요. 아무것도 바꾸지 않았습니다.",
-        "configuration.yaml の cloud: 設定がサーバーと一致しません。Self-hosted Cloud アプリで詳細を確認して"
+        "configuration.yaml の cloud: 設定がサーバーと一致しません。Self-hosted Link アプリで詳細を確認して"
         "ください。何も変更していません。"),
     "cloud_disconnected": (
-        "Home Assistant has not been connected to your Cloud server for about 15 minutes, so remote access, "
+        "Home Assistant has not been connected to your Link server for about 15 minutes, so remote access, "
         "voice and backups may not work. Nothing needs changing in Home Assistant. First check that your home "
         "internet works. If it does and you run the server yourself, sign in to your cloud provider's console "
         "(for example cloud.oracle.com > Compute > Instances): if the server shows Stopped, press Start; it "
         "reconnects by itself a few minutes later. Otherwise tell your server administrator. This message goes "
         "away by itself when the connection returns.",
-        "Home Assistant가 약 15분째 Cloud 서버에 연결되지 않아 원격 접속·음성·백업이 안 될 수 있습니다. "
+        "Home Assistant가 약 15분째 Link 서버에 연결되지 않아 원격 접속·음성·백업이 안 될 수 있습니다. "
         "Home Assistant에서 바꿀 것은 없습니다. 먼저 집 인터넷이 되는지 확인하세요. 인터넷이 되고 서버를 직접 "
         "운영한다면, 클라우드 콘솔(예: cloud.oracle.com > 컴퓨트 > 인스턴스)에 로그인해 서버가 '중지됨'이면 "
         "'시작'을 누르세요. 몇 분 뒤 저절로 다시 연결됩니다. 아니면 서버 관리자에게 알려 주세요. 연결이 "
         "돌아오면 이 알림은 저절로 사라집니다.",
-        "Home Assistant が約 15 分間 Cloud サーバーに接続できていないため、リモートアクセス・音声・バックアップが"
+        "Home Assistant が約 15 分間 Link サーバーに接続できていないため、リモートアクセス・音声・バックアップが"
         "使えない場合があります。Home Assistant 側で変更することはありません。まず自宅のインターネットが使えるか"
         "確認してください。使えてサーバーを自分で運用している場合は、クラウドのコンソール(例: cloud.oracle.com > "
         "コンピュート > インスタンス)にログインし、サーバーが「停止済み」なら「起動」を押してください。数分後に"
         "自動で再接続します。それ以外はサーバー管理者に連絡してください。接続が戻るとこの通知は自動で消えます。"),
     "server_update_needed": (
-        "Your Cloud server does not list some newer Cloud services this Home Assistant knows. Home Assistant "
-        "then uses its default addresses on your server for every Cloud service, so most things keep working. "
+        "Your Link server does not list some newer Link services this Home Assistant knows. Home Assistant "
+        "then uses its default addresses on your server for every Link service, so most things keep working. "
         "Nothing needs changing in Home Assistant; the server usually updates itself, otherwise tell your "
         "server administrator.",
-        "이 Home Assistant가 아는 새 Cloud 서비스 일부를 서버가 아직 알려 주지 않습니다. 이때 Home Assistant는 "
-        "모든 Cloud 서비스에 서버의 기본 주소를 쓰므로 대부분은 계속 동작합니다. Home Assistant에서 바꿀 것은 "
+        "이 Home Assistant가 아는 새 Link 서비스 일부를 서버가 아직 알려 주지 않습니다. 이때 Home Assistant는 "
+        "모든 Link 서비스에 서버의 기본 주소를 쓰므로 대부분은 계속 동작합니다. Home Assistant에서 바꿀 것은 "
         "없습니다. 서버는 보통 스스로 갱신되며, 계속되면 서버 관리자에게 알려 주세요.",
-        "この Home Assistant が知っている新しい Cloud サービスの一部を、サーバーがまだ案内していません。この場合 "
-        "Home Assistant はすべての Cloud サービスにサーバーの既定アドレスを使うので、ほとんどは動作し続けます。"
+        "この Home Assistant が知っている新しい Link サービスの一部を、サーバーがまだ案内していません。この場合 "
+        "Home Assistant はすべての Link サービスにサーバーの既定アドレスを使うので、ほとんどは動作し続けます。"
         "Home Assistant 側で変更することはありません。サーバーは通常自動で更新されます。続く場合はサーバー管理者に"
         "連絡してください。"),
     "shim_not_loaded": (
-        "Home Assistant did not load the Self-hosted Cloud connection after an update, so Cloud is off. "
-        "Nothing is lost and Home Assistant itself keeps working. Cloud stays off until a newer Self-hosted "
-        "Cloud app supports this version (automatic updates install it if one is released).",
-        "업데이트 뒤 Home Assistant가 Self-hosted Cloud 연결을 불러오지 않아 Cloud가 꺼져 있습니다. 잃은 것은 "
-        "없고 Home Assistant 자체는 그대로 동작합니다. 이 버전을 지원하는 새 Self-hosted Cloud 앱이 나오기 "
-        "전까지 Cloud는 꺼져 있습니다(새 앱이 나오면 자동 업데이트가 설치합니다).",
-        "更新後に Home Assistant が Self-hosted Cloud 接続を読み込まなかったため、Cloud はオフです。失われた"
-        "ものはなく、Home Assistant 自体はそのまま動作します。このバージョンに対応した新しい Self-hosted Cloud "
-        "アプリが出るまで Cloud はオフのままです(出た場合は自動更新でインストールされます)。"),
+        "Home Assistant did not load the Self-hosted Link connection after an update, so Link is off. "
+        "Nothing is lost and Home Assistant itself keeps working. Link stays off until a newer Self-hosted "
+        "Link app supports this version (automatic updates install it if one is released).",
+        "업데이트 뒤 Home Assistant가 Self-hosted Link 연결을 불러오지 않아 Link가 꺼져 있습니다. 잃은 것은 "
+        "없고 Home Assistant 자체는 그대로 동작합니다. 이 버전을 지원하는 새 Self-hosted Link 앱이 나오기 "
+        "전까지 Link는 꺼져 있습니다(새 앱이 나오면 자동 업데이트가 설치합니다).",
+        "更新後に Home Assistant が Self-hosted Link 接続を読み込まなかったため、Link はオフです。失われた"
+        "ものはなく、Home Assistant 自体はそのまま動作します。このバージョンに対応した新しい Self-hosted Link "
+        "アプリが出るまで Link はオフのままです(出た場合は自動更新でインストールされます)。"),
     "repair_limit": (
-        "Self-hosted Cloud restarted Home Assistant once to fix a problem, and it is still there, so it will "
-        "not restart again by itself. Home Assistant itself keeps working, and Cloud may still be running. To "
-        "try once more, open the Self-hosted Cloud app and press Repair. If that does not help, a newer "
-        "Self-hosted Cloud app is needed (automatic updates install it if one is released).",
-        "Self-hosted Cloud가 문제를 고치려고 Home Assistant를 한 번 재시작했지만 문제가 남아 있어, 더는 스스로 "
-        "재시작하지 않습니다. Home Assistant 자체는 그대로 동작하고 Cloud도 동작 중일 수 있습니다. 한 번 더 "
-        "시도하려면 Self-hosted Cloud 앱에서 복구를 누르세요. 그래도 안 되면 새 Self-hosted Cloud 앱이 필요합니다"
+        "Self-hosted Link restarted Home Assistant once to fix a problem, and it is still there, so it will "
+        "not restart again by itself. Home Assistant itself keeps working, and Link may still be running. To "
+        "try once more, open the Self-hosted Link app and press Repair. If that does not help, a newer "
+        "Self-hosted Link app is needed (automatic updates install it if one is released).",
+        "Self-hosted Link가 문제를 고치려고 Home Assistant를 한 번 재시작했지만 문제가 남아 있어, 더는 스스로 "
+        "재시작하지 않습니다. Home Assistant 자체는 그대로 동작하고 Link도 동작 중일 수 있습니다. 한 번 더 "
+        "시도하려면 Self-hosted Link 앱에서 복구를 누르세요. 그래도 안 되면 새 Self-hosted Link 앱이 필요합니다"
         "(새 앱이 나오면 자동 업데이트가 설치합니다).",
-        "Self-hosted Cloud は問題を直すため Home Assistant を一度再起動しましたが、問題が残っているため、これ以上"
-        "自動では再起動しません。Home Assistant 自体はそのまま動作し、Cloud も動作している場合があります。もう一度"
-        "試すには Self-hosted Cloud アプリで「修復」を押してください。それでも直らない場合は新しい Self-hosted Cloud "
+        "Self-hosted Link は問題を直すため Home Assistant を一度再起動しましたが、問題が残っているため、これ以上"
+        "自動では再起動しません。Home Assistant 自体はそのまま動作し、Link も動作している場合があります。もう一度"
+        "試すには Self-hosted Link アプリで「修復」を押してください。それでも直らない場合は新しい Self-hosted Link "
         "アプリが必要です(出た場合は自動更新でインストールされます)。"),
     "check_failed": (
         "Home Assistant's configuration check fails, so nothing was restarted. Settings > System > Repairs "
@@ -143,71 +143,71 @@ MESSAGES = {
         "Home Assistant の設定チェックが失敗したため、何も再起動していません。設定 > システム > 修理 とログで"
         "理由を確認できます。"),
     "logged_out": (
-        "Cloud is signed out. Sign in again under Settings > Home Assistant Link "
+        "Link is signed out. Sign in again under Settings > Home Assistant Link "
         "(called Home Assistant Cloud before 2026.12).",
-        "Cloud에서 로그아웃됐습니다. 설정 > Home Assistant Link(2026.12 이전 이름 Home Assistant Cloud)에서 "
+        "Link에서 로그아웃됐습니다. 설정 > Home Assistant Link(2026.12 이전 이름 Home Assistant Cloud)에서 "
         "다시 로그인하세요.",
-        "Cloud からログアウトしました。設定 > Home Assistant Link(2026.12 より前は Home Assistant Cloud)で"
+        "Link からログアウトしました。設定 > Home Assistant Link(2026.12 より前は Home Assistant Cloud)で"
         "再ログインしてください。"),
     "degraded": (
-        "Cloud is running, but a small part is limited because Home Assistant changed (for example "
+        "Link is running, but a small part is limited because Home Assistant changed (for example "
         "account sign-up or the connection status in this app). Remote access, voice and backups keep "
-        "working; nothing needs doing. A newer Self-hosted Cloud app would lift the limit (automatic updates "
+        "working; nothing needs doing. A newer Self-hosted Link app would lift the limit (automatic updates "
         "install it if one is released).",
-        "Cloud는 동작하지만 Home Assistant가 바뀌어 일부(예: 계정 가입, 이 앱의 연결 상태 표시)가 제한됩니다. "
-        "원격 접속·음성·백업은 그대로 동작하니 할 일은 없습니다. 새 Self-hosted Cloud 앱이 나오면 제한이 "
+        "Link는 동작하지만 Home Assistant가 바뀌어 일부(예: 계정 가입, 이 앱의 연결 상태 표시)가 제한됩니다. "
+        "원격 접속·음성·백업은 그대로 동작하니 할 일은 없습니다. 새 Self-hosted Link 앱이 나오면 제한이 "
         "풀립니다(자동 업데이트가 설치합니다).",
-        "Cloud は動作していますが、Home Assistant が変わったため一部(アカウント登録、このアプリの接続状態表示など)"
+        "Link は動作していますが、Home Assistant が変わったため一部(アカウント登録、このアプリの接続状態表示など)"
         "が制限されています。リモートアクセス・音声・バックアップは動作するので、することはありません。新しい "
-        "Self-hosted Cloud アプリが出ると制限が解除されます(自動更新でインストールされます)。"),
+        "Self-hosted Link アプリが出ると制限が解除されます(自動更新でインストールされます)。"),
     "voice_off": (
-        "Cloud speech through your own voice services is off because Home Assistant changed. Remote access "
-        "and login keep working. A newer Self-hosted Cloud app would turn it back on (automatic updates "
+        "Link speech through your own voice services is off because Home Assistant changed. Remote access "
+        "and login keep working. A newer Self-hosted Link app would turn it back on (automatic updates "
         "install it if one is released).",
-        "Home Assistant이 바뀌어 집 음성 서비스로 가는 Cloud 음성이 꺼졌습니다. 원격 접속과 로그인은 그대로입니다. "
-        "새 Self-hosted Cloud 앱이 나오면 다시 켜집니다(자동 업데이트가 설치합니다).",
-        "Home Assistant が変わったため、自宅の音声サービスへの Cloud 音声がオフになりました。リモートアクセスと"
-        "ログインはそのままです。新しい Self-hosted Cloud アプリが出ると元に戻ります(自動更新でインストールされます)。"),
+        "Home Assistant가 바뀌어 집 음성 서비스로 가는 Link 음성이 꺼졌습니다. 원격 접속과 로그인은 그대로입니다. "
+        "새 Self-hosted Link 앱이 나오면 다시 켜집니다(자동 업데이트가 설치합니다).",
+        "Home Assistant が変わったため、自宅の音声サービスへの Link 音声がオフになりました。リモートアクセスと"
+        "ログインはそのままです。新しい Self-hosted Link アプリが出ると元に戻ります(自動更新でインストールされます)。"),
     "voice_settings": (
-        "The saved voice service addresses are not valid, so Cloud speech through your own voice services is "
-        "off. Open the Self-hosted Cloud app and enter them again.",
-        "저장된 음성 서비스 주소가 올바르지 않아 집 음성 서비스로 가는 Cloud 음성이 꺼졌습니다. Self-hosted Cloud "
+        "The saved voice service addresses are not valid, so Link speech through your own voice services is "
+        "off. Open the Self-hosted Link app and enter them again.",
+        "저장된 음성 서비스 주소가 올바르지 않아 집 음성 서비스로 가는 Link 음성이 꺼졌습니다. Self-hosted Link "
         "앱에서 다시 입력하세요.",
-        "保存された音声サービスのアドレスが正しくないため、自宅の音声サービスへの Cloud 音声がオフです。"
-        "Self-hosted Cloud アプリで入力し直してください。"),
+        "保存された音声サービスのアドレスが正しくないため、自宅の音声サービスへの Link 音声がオフです。"
+        "Self-hosted Link アプリで入力し直してください。"),
     "new_feature_unsupported": (
-        "A newer Cloud feature of this Home Assistant is not offered by your server yet; everything else "
+        "A newer Link feature of this Home Assistant is not offered by your server yet; everything else "
         "works. It becomes available when the server supports it.",
-        "이 Home Assistant의 새 Cloud 기능 일부를 서버가 아직 제공하지 않습니다. 나머지는 모두 동작합니다. "
+        "이 Home Assistant의 새 Link 기능 일부를 서버가 아직 제공하지 않습니다. 나머지는 모두 동작합니다. "
         "서버가 지원하면 쓸 수 있게 됩니다.",
-        "この Home Assistant の新しい Cloud 機能の一部はまだサーバーが提供していません。ほかはすべて動作します。"
+        "この Home Assistant の新しい Link 機能の一部はまだサーバーが提供していません。ほかはすべて動作します。"
         "サーバーが対応すると使えるようになります。"),
     "server_foreign": (
-        "Your Cloud server lists another host for some Cloud services, so Home Assistant sends its Cloud "
+        "Your Link server lists another host for some Link services, so Home Assistant sends its Link "
         "sign-in there too. If your server administrator did not set this up on purpose, tell them.",
-        "Cloud 서버가 일부 Cloud 서비스에 다른 호스트를 알려 주어, Home Assistant가 Cloud 로그인 정보도 그곳으로 "
+        "Link 서버가 일부 Link 서비스에 다른 호스트를 알려 주어, Home Assistant가 Link 로그인 정보도 그곳으로 "
         "보냅니다. 서버 관리자가 일부러 설정한 것이 아니라면 알려 주세요.",
-        "Cloud サーバーが一部の Cloud サービスに別のホストを案内しているため、Home Assistant は Cloud の"
+        "Link サーバーが一部の Link サービスに別のホストを案内しているため、Home Assistant は Link の"
         "ログイン情報もそこへ送ります。サーバー管理者が意図して設定したものでなければ、伝えてください。"),
     "needs_repair": (
-        "Self-hosted Cloud needs attention. Open the app and press Repair.",
-        "Self-hosted Cloud에 확인이 필요합니다. 앱을 열고 복구를 누르세요.",
-        "Self-hosted Cloud の確認が必要です。アプリを開いて「修復」を押してください。"),
+        "Self-hosted Link needs attention. Open the app and press Repair.",
+        "Self-hosted Link에 확인이 필요합니다. 앱을 열고 복구를 누르세요.",
+        "Self-hosted Link の確認が必要です。アプリを開いて「修復」を押してください。"),
 }
 # Added to "wait for an app update" notices when Supervisor already has one.
 APP_UPDATE = (
-    "A newer Self-hosted Cloud app is available but not installed yet: open Settings > Apps > "
-    "Self-hosted Cloud and press Update.",
-    "새 Self-hosted Cloud 앱이 나왔지만 아직 설치되지 않았습니다. 설정 > 앱 > Self-hosted Cloud에서 업데이트를 "
+    "A newer Self-hosted Link app is available but not installed yet: open Settings > Apps > "
+    "Self-hosted Link and press Update.",
+    "새 Self-hosted Link 앱이 나왔지만 아직 설치되지 않았습니다. 설정 > 앱 > Self-hosted Link에서 업데이트를 "
     "누르세요.",
-    "新しい Self-hosted Cloud アプリがありますが、まだインストールされていません。設定 > アプリ > "
-    "Self-hosted Cloud で更新を押してください。")
-# Added when Cloud worked on an earlier Core this app recorded.
+    "新しい Self-hosted Link アプリがありますが、まだインストールされていません。設定 > アプリ > "
+    "Self-hosted Link で更新を押してください。")
+# Added when Link worked on an earlier Core this app recorded.
 ROLLBACK = (
-    "To get Cloud back now, open the Self-hosted Cloud app and press \"Go back to {version}\" "
+    "To get Link back now, open the Self-hosted Link app and press \"Go back to {version}\" "
     "(a backup is made first).",
-    "지금 Cloud를 되살리려면 Self-hosted Cloud 앱에서 \"{version}(으)로 되돌리기\"를 누르세요(먼저 백업합니다).",
-    "今すぐ Cloud を戻すには、Self-hosted Cloud アプリで「{version} に戻す」を押してください(先にバックアップします)。")
+    "지금 Link를 되살리려면 Self-hosted Link 앱에서 \"{version}(으)로 되돌리기\"를 누르세요(먼저 백업합니다).",
+    "今すぐ Link を戻すには、Self-hosted Link アプリで「{version} に戻す」を押してください(先にバックアップします)。")
 UPDATE_KINDS = ("needs_update", "shim_not_loaded", "repair_limit", "degraded", "voice_off")
 # Cloud is down and only a newer app can bring it back: install that app as soon
 # as Supervisor offers it, instead of waiting for Supervisor's own auto-update
@@ -1073,7 +1073,8 @@ class Manager:
         found = [item.get("entity_id") for item in self.supervisor.core_states()
                  if isinstance(item, dict) and str(item.get("entity_id", "")).startswith("update.")
                  and matches(item)
-                 and "self-hosted cloud" in str((item.get("attributes") or {}).get("title", "")).lower()]
+                 and any(name in str((item.get("attributes") or {}).get("title", "")).lower()
+                         for name in ("self-hosted link", "self-hosted cloud"))]
         return found[0] if len(found) == 1 else None
 
     def repair(self) -> dict:
@@ -1133,7 +1134,7 @@ class Manager:
                 extra.append(tuple(part.format(version=target) for part in ROLLBACK))
         for addition in extra:
             text = [f"{base} {more}" for base, more in zip(text, addition)]
-        self._safe(self.supervisor.notify, "Self-hosted Cloud",
+        self._safe(self.supervisor.notify, "Self-hosted Link",
                    "\n\n".join(text) + f"\n\n(code: {kind}{':' + reason if reason else ''})", NOTIFICATION_ID)
 
     @staticmethod

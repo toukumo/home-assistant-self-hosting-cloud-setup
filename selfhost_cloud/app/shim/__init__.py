@@ -1,12 +1,13 @@
-"""Self-hosted login for the built-in Home Assistant Cloud integration.
+"""Self-hosted login for the built-in Home Assistant Link integration
+(called Home Assistant Cloud before 2026.12; the domain is still "cloud").
 
-Home Assistant's own Cloud integration does all the work. This package only
+Home Assistant's own Link integration does all the work. This package only
 swaps the login client for one that talks to the self-hosted server, before
-the built-in setup runs, and (when configured) answers Cloud voice requests
-with the home's own Wyoming services. If that swap cannot be made safely, Cloud stays
+the built-in setup runs, and (when configured) answers Link voice requests
+with the home's own Wyoming services. If that swap cannot be made safely, Link stays
 stopped and a notification explains what to do; stored tokens are untouched.
 
-The HAOS app "Self-hosted Cloud" installs, checks and repairs these files.
+The HAOS app "Self-hosted Link" installs, checks and repairs these files.
 Do not edit them by hand.
 """
 
@@ -37,7 +38,7 @@ NOTIFICATION_ID = "selfhost_cloud_shim"
 VOICE_NOTIFICATION_ID = "selfhost_cloud_voice"
 # Same as selfhost_guard.SHIM_VERSION (a test keeps them equal); used only
 # when selfhost_guard itself cannot be imported.
-SHIM_VERSION = "1.4.2"
+SHIM_VERSION = "1.5.0"
 SERVER_CHECK_SECONDS = 3600
 
 
@@ -50,7 +51,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Swap the login client, then run the built-in setup."""
     config_dir = hass.config.config_dir
     if selfhost_guard is None:
-        _LOGGER.error("Self-hosted Cloud did not start (import_failed): %s", _IMPORT_ERROR)
+        _LOGGER.error("Self-hosted Link did not start (import_failed): %s", _IMPORT_ERROR)
         await hass.async_add_executor_job(_fallback_status, config_dir, _IMPORT_ERROR)
         return False
     try:
@@ -60,21 +61,21 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     except Exception as err:  # noqa: BLE001 - any doubt keeps Cloud stopped
         reason = getattr(err, "reason", "unexpected_error")
         detail = getattr(err, "detail", "") or ("" if hasattr(err, "reason") else type(err).__name__)
-        _LOGGER.error("Self-hosted Cloud did not start (%s): %s", reason, err)
+        _LOGGER.error("Self-hosted Link did not start (%s): %s", reason, err)
         await _status(hass, "failed_closed", reason, detail=detail)
         if await hass.async_add_executor_job(_app_installed, config_dir):
             # The app reads the status and gives the right advice for this reason.
             return False
         persistent_notification.async_create(
             hass,
-            "Cloud was not started, to keep your login safe. "
-            "Open the Self-hosted Cloud app and press Repair. "
+            "Link was not started, to keep your login safe. "
+            "Open the Self-hosted Link app and press Repair. "
             f"(code: {reason})\n\n"
-            "로그인을 보호하려고 Cloud를 시작하지 않았습니다. "
-            "Self-hosted Cloud 앱을 열고 복구를 누르세요.\n\n"
-            "ログインを守るため Cloud を起動しませんでした。"
-            "Self-hosted Cloud アプリを開いて修復を押してください。",
-            title="Self-hosted Cloud",
+            "로그인을 보호하려고 Link를 시작하지 않았습니다. "
+            "Self-hosted Link 앱을 열고 복구를 누르세요.\n\n"
+            "ログインを守るため Link を起動しませんでした。"
+            "Self-hosted Link アプリを開いて修復を押してください。",
+            title="Self-hosted Link",
             notification_id=NOTIFICATION_ID,
         )
         return False
@@ -107,7 +108,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     try:
         _track_connection(hass)
     except Exception as err:  # noqa: BLE001
-        _LOGGER.warning("Self-hosted Cloud connection monitor is off: %s", err)
+        _LOGGER.warning("Self-hosted Link connection monitor is off: %s", err)
         await _update(hass, monitor="unavailable")
     return True
 
@@ -117,19 +118,19 @@ async def _voice_notice(hass: HomeAssistant, voice: str) -> None:
     if not voice.startswith("unavailable:"):
         persistent_notification.async_dismiss(hass, VOICE_NOTIFICATION_ID)
         return
-    _LOGGER.warning("Self-hosted Cloud voice is off (%s)", voice)
+    _LOGGER.warning("Self-hosted Link voice is off (%s)", voice)
     if await hass.async_add_executor_job(_app_installed, hass.config.config_dir):
         return  # the app notifies with the right advice
     persistent_notification.async_create(
         hass,
-        "Cloud speech for your own voice services is off because Home Assistant changed. "
-        "Remote access and login keep working. Update the Self-hosted Cloud app. "
+        "Link speech for your own voice services is off because Home Assistant changed. "
+        "Remote access and login keep working. Update the Self-hosted Link app. "
         f"(code: {voice})\n\n"
-        "Home Assistant이 바뀌어 집 음성 서비스로 가는 Cloud 음성을 껐습니다. "
-        "원격 접속과 로그인은 그대로입니다. Self-hosted Cloud 앱을 업데이트하세요.\n\n"
-        "Home Assistant が変わったため、自宅の音声サービスへの Cloud 音声を止めました。"
-        "リモートアクセスとログインはそのままです。Self-hosted Cloud アプリを更新してください。",
-        title="Self-hosted Cloud",
+        "Home Assistant가 바뀌어 집 음성 서비스로 가는 Link 음성을 껐습니다. "
+        "원격 접속과 로그인은 그대로입니다. Self-hosted Link 앱을 업데이트하세요.\n\n"
+        "Home Assistant が変わったため、自宅の音声サービスへの Link 音声を止めました。"
+        "リモートアクセスとログインはそのままです。Self-hosted Link アプリを更新してください。",
+        title="Self-hosted Link",
         notification_id=VOICE_NOTIFICATION_ID,
     )
 
@@ -204,7 +205,7 @@ async def _status(hass: HomeAssistant, state: str, reason: str, restart=None, vo
             lambda: selfhost_guard.write_status(hass.config.config_dir, state, reason, restart, voice,
                                                 detail=detail, warnings=warnings))
     except Exception as err:  # noqa: BLE001
-        _LOGGER.warning("Could not record self-hosted Cloud status: %s", err)
+        _LOGGER.warning("Could not record self-hosted Link status: %s", err)
 
 
 async def _update(hass: HomeAssistant, **fields) -> None:
@@ -212,7 +213,7 @@ async def _update(hass: HomeAssistant, **fields) -> None:
         await hass.async_add_executor_job(
             lambda: selfhost_guard.update_status(hass.config.config_dir, **fields))
     except Exception as err:  # noqa: BLE001
-        _LOGGER.debug("Could not record self-hosted Cloud status: %s", err)
+        _LOGGER.debug("Could not record self-hosted Link status: %s", err)
 
 
 def _fallback_status(config_dir: str, detail: str) -> None:
@@ -232,7 +233,7 @@ def _fallback_status(config_dir: str, detail: str) -> None:
         os.chmod(temporary, 0o644)
         os.replace(temporary, os.path.join(folder, "shim-status.json"))
     except OSError as err:
-        _LOGGER.warning("Could not record self-hosted Cloud status: %s", err)
+        _LOGGER.warning("Could not record self-hosted Link status: %s", err)
 
 
 def _turn_off_alexa(hass: HomeAssistant) -> None:

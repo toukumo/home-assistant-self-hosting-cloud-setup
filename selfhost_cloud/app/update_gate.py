@@ -1,4 +1,4 @@
-"""Hold back a Core update that would stop Self-hosted Cloud, before it is installed.
+"""Hold back a Core update that would stop Self-hosted Link, before it is installed.
 
 When Home Assistant offers a new Core, the app reads that release's Cloud
 integration from GitHub and its hass-nabucasa from PyPI (public files, no
@@ -38,40 +38,40 @@ USER_AGENT = "selfhost-cloud-app"
 RETRY_SECONDS = 1800
 
 HELD = (
-    "Home Assistant {version} is held back: with it, Self-hosted Cloud would stop (remote access, voice and "
+    "Home Assistant {version} is held back: with it, Self-hosted Link would stop (remote access, voice and "
     "backups). Nothing else changes and Home Assistant keeps running on {installed}, which you can keep "
-    "using. If a newer Self-hosted Cloud app supports this version later, the update is offered again by "
+    "using. If a newer Self-hosted Link app supports this version later, the update is offered again by "
     "itself. It also holds back the other fixes in that "
     "release; to install it anyway, open Settings > Updates, show skipped updates and install it.",
-    "Home Assistant {version} 업데이트를 보류했습니다. 이 버전에서는 Self-hosted Cloud(원격 접속·음성·백업)가 "
+    "Home Assistant {version} 업데이트를 보류했습니다. 이 버전에서는 Self-hosted Link(원격 접속·음성·백업)가 "
     "멈춥니다. 다른 것은 바뀌지 않고 Home Assistant는 {installed}로 계속 동작하며 그대로 써도 됩니다. "
-    "나중에 새 Self-hosted Cloud 앱이 이 버전을 지원하면 업데이트가 저절로 다시 표시됩니다. 그 릴리스의 다른 수정도 함께 보류됩니다. 그래도 설치하려면 "
+    "나중에 새 Self-hosted Link 앱이 이 버전을 지원하면 업데이트가 저절로 다시 표시됩니다. 그 릴리스의 다른 수정도 함께 보류됩니다. 그래도 설치하려면 "
     "설정 > 업데이트에서 건너뛴 업데이트를 표시해 설치하세요.",
-    "Home Assistant {version} の更新を保留しました。このバージョンでは Self-hosted Cloud(リモートアクセス・音声・"
+    "Home Assistant {version} の更新を保留しました。このバージョンでは Self-hosted Link(リモートアクセス・音声・"
     "バックアップ)が止まります。ほかは何も変わらず、Home Assistant は {installed} のまま動作し、"
-    "そのまま使えます。後で新しい Self-hosted Cloud アプリがこのバージョンに対応すると、更新は自動で再表示されます。そのリリースの他の修正も保留されます。"
+    "そのまま使えます。後で新しい Self-hosted Link アプリがこのバージョンに対応すると、更新は自動で再表示されます。そのリリースの他の修正も保留されます。"
     "それでもインストールする場合は、設定 > 更新 でスキップした更新を表示してインストールしてください。",
 )
 NOT_HELD = (
-    "Home Assistant {version} would stop Self-hosted Cloud (remote access, voice and backups), and the app "
+    "Home Assistant {version} would stop Self-hosted Link (remote access, voice and backups), and the app "
     "could not hold the update back (automatic updates are on, or the update was not found). Do not install "
     "it; the current version keeps working. Turn off automatic updates for Home Assistant Core so the app can "
-    "hold it back. If a newer Self-hosted Cloud app supports it later, this message goes away by itself.",
-    "Home Assistant {version}에서는 Self-hosted Cloud(원격 접속·음성·백업)가 멈추는데, 앱이 업데이트를 보류하지 "
+    "hold it back. If a newer Self-hosted Link app supports it later, this message goes away by itself.",
+    "Home Assistant {version}에서는 Self-hosted Link(원격 접속·음성·백업)가 멈추는데, 앱이 업데이트를 보류하지 "
     "못했습니다(자동 업데이트가 켜져 있거나 업데이트 항목을 찾지 못함). 설치하지 마세요. "
     "지금 버전으로 계속 동작합니다. 앱이 보류할 수 있도록 Home Assistant Core 자동 업데이트를 꺼 두세요. 나중에 새 "
-    "Self-hosted Cloud 앱이 지원하면 이 알림은 저절로 사라집니다.",
-    "Home Assistant {version} では Self-hosted Cloud(リモートアクセス・音声・バックアップ)が止まりますが、"
+    "Self-hosted Link 앱이 지원하면 이 알림은 저절로 사라집니다.",
+    "Home Assistant {version} では Self-hosted Link(リモートアクセス・音声・バックアップ)が止まりますが、"
     "アプリは更新を保留できませんでした(自動更新がオン、または更新が見つからない)。インストールしないで"
     "ください。今のバージョンで動作し続けます。アプリが保留できるよう Home Assistant Core の自動更新をオフにして"
-    "ください。後で新しい Self-hosted Cloud アプリが対応すると、この通知は自動で消えます。",
+    "ください。後で新しい Self-hosted Link アプリが対応すると、この通知は自動で消えます。",
 )
 BLOCKED_INSTALLED = (
-    "Home Assistant {version} must not be used with Self-hosted Cloud. Install a newer version from "
+    "Home Assistant {version} must not be used with Self-hosted Link. Install a newer version from "
     "Settings > Updates.",
-    "Home Assistant {version}은 Self-hosted Cloud와 함께 쓰면 안 되는 버전입니다. 설정 > 업데이트에서 더 새 "
+    "Home Assistant {version}은 Self-hosted Link와 함께 쓰면 안 되는 버전입니다. 설정 > 업데이트에서 더 새 "
     "버전을 설치하세요.",
-    "Home Assistant {version} は Self-hosted Cloud と一緒に使えないバージョンです。設定 > 更新 から新しい"
+    "Home Assistant {version} は Self-hosted Link と一緒に使えないバージョンです。設定 > 更新 から新しい"
     "バージョンをインストールしてください。",
 )
 
@@ -239,7 +239,7 @@ class Gate:
         if state.get("notified") == key:
             return
         try:
-            self.supervisor.notify("Self-hosted Cloud", "\n\n".join(part.format(**values) for part in text),
+            self.supervisor.notify("Self-hosted Link", "\n\n".join(part.format(**values) for part in text),
                                    NOTIFICATION_ID)
             state["notified"] = key
         except Exception:  # noqa: BLE001 - best effort
