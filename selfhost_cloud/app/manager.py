@@ -66,12 +66,15 @@ NEEDS_CONFIG = {"cloud_mode", "api_server_mismatch"}
 # not fixed by Repair, so they never tell the user to press it.
 MESSAGES = {
     "needs_update": (
-        "Home Assistant changed in a way this app does not support yet, so Cloud is paused to keep your login "
-        "safe. Keep the Self-hosted Cloud app on automatic updates; a fixed version repairs Cloud by itself.",
-        "Home Assistant이 이 앱이 아직 모르는 방식으로 바뀌어, 로그인을 보호하려고 Cloud를 잠시 멈췄습니다. "
-        "Self-hosted Cloud 앱의 자동 업데이트를 켜 두면 고쳐진 버전이 스스로 Cloud를 복구합니다.",
-        "Home Assistant がこのアプリの未対応の形で変わったため、ログインを守るため Cloud を一時停止しました。"
-        "Self-hosted Cloud アプリの自動更新をオンにしておくと、修正版が自動で Cloud を復旧します。"),
+        "Home Assistant changed in a way this app does not support, so Cloud is paused to keep your login "
+        "safe. Home Assistant itself keeps working. Cloud stays off until a newer Self-hosted Cloud app "
+        "supports this version (automatic updates install it if one is released).",
+        "Home Assistant이 이 앱이 지원하지 않는 방식으로 바뀌어, 로그인을 보호하려고 Cloud를 멈췄습니다. "
+        "Home Assistant 자체는 그대로 동작합니다. 이 버전을 지원하는 새 Self-hosted Cloud 앱이 나오기 전까지 "
+        "Cloud는 꺼져 있습니다(새 앱이 나오면 자동 업데이트가 설치합니다).",
+        "Home Assistant がこのアプリの未対応の形で変わったため、ログインを守るため Cloud を停止しました。"
+        "Home Assistant 自体はそのまま動作します。このバージョンに対応した新しい Self-hosted Cloud アプリが出るまで "
+        "Cloud はオフのままです(出た場合は自動更新でインストールされます)。"),
     "needs_config": (
         "The cloud: section of configuration.yaml no longer matches your server. Open the Self-hosted Cloud "
         "app for details; nothing was changed.",
@@ -81,14 +84,21 @@ MESSAGES = {
         "ください。何も変更していません。"),
     "cloud_disconnected": (
         "Home Assistant has not been connected to your Cloud server for about 15 minutes, so remote access, "
-        "voice and backups may not work. Nothing needs changing in Home Assistant; if this lasts, tell your "
-        "server administrator. This message goes away by itself when the connection returns.",
+        "voice and backups may not work. Nothing needs changing in Home Assistant. First check that your home "
+        "internet works. If it does and you run the server yourself, sign in to your cloud provider's console "
+        "(for example cloud.oracle.com > Compute > Instances): if the server shows Stopped, press Start; it "
+        "reconnects by itself a few minutes later. Otherwise tell your server administrator. This message goes "
+        "away by itself when the connection returns.",
         "Home Assistant가 약 15분째 Cloud 서버에 연결되지 않아 원격 접속·음성·백업이 안 될 수 있습니다. "
-        "Home Assistant에서 바꿀 것은 없습니다. 계속되면 서버 관리자에게 알려 주세요. 연결이 돌아오면 "
-        "이 알림은 저절로 사라집니다.",
+        "Home Assistant에서 바꿀 것은 없습니다. 먼저 집 인터넷이 되는지 확인하세요. 인터넷이 되고 서버를 직접 "
+        "운영한다면, 클라우드 콘솔(예: cloud.oracle.com > 컴퓨트 > 인스턴스)에 로그인해 서버가 '중지됨'이면 "
+        "'시작'을 누르세요. 몇 분 뒤 저절로 다시 연결됩니다. 아니면 서버 관리자에게 알려 주세요. 연결이 "
+        "돌아오면 이 알림은 저절로 사라집니다.",
         "Home Assistant が約 15 分間 Cloud サーバーに接続できていないため、リモートアクセス・音声・バックアップが"
-        "使えない場合があります。Home Assistant 側で変更することはありません。続く場合はサーバー管理者に"
-        "連絡してください。接続が戻るとこの通知は自動で消えます。"),
+        "使えない場合があります。Home Assistant 側で変更することはありません。まず自宅のインターネットが使えるか"
+        "確認してください。使えてサーバーを自分で運用している場合は、クラウドのコンソール(例: cloud.oracle.com > "
+        "コンピュート > インスタンス)にログインし、サーバーが「停止済み」なら「起動」を押してください。数分後に"
+        "自動で再接続します。それ以外はサーバー管理者に連絡してください。接続が戻るとこの通知は自動で消えます。"),
     "server_update_needed": (
         "Your Cloud server does not list some newer Cloud services this Home Assistant knows. Home Assistant "
         "then uses its default addresses on your server for every Cloud service, so most things keep working. "
@@ -103,18 +113,27 @@ MESSAGES = {
         "連絡してください。"),
     "shim_not_loaded": (
         "Home Assistant did not load the Self-hosted Cloud connection after an update, so Cloud is off. "
-        "Nothing is lost. A Self-hosted Cloud app update fixes this by itself.",
+        "Nothing is lost and Home Assistant itself keeps working. Cloud stays off until a newer Self-hosted "
+        "Cloud app supports this version (automatic updates install it if one is released).",
         "업데이트 뒤 Home Assistant가 Self-hosted Cloud 연결을 불러오지 않아 Cloud가 꺼져 있습니다. 잃은 것은 "
-        "없습니다. Self-hosted Cloud 앱 업데이트가 스스로 고칩니다.",
+        "없고 Home Assistant 자체는 그대로 동작합니다. 이 버전을 지원하는 새 Self-hosted Cloud 앱이 나오기 "
+        "전까지 Cloud는 꺼져 있습니다(새 앱이 나오면 자동 업데이트가 설치합니다).",
         "更新後に Home Assistant が Self-hosted Cloud 接続を読み込まなかったため、Cloud はオフです。失われた"
-        "ものはありません。Self-hosted Cloud アプリの更新で自動的に直ります。"),
+        "ものはなく、Home Assistant 自体はそのまま動作します。このバージョンに対応した新しい Self-hosted Cloud "
+        "アプリが出るまで Cloud はオフのままです(出た場合は自動更新でインストールされます)。"),
     "repair_limit": (
         "Self-hosted Cloud restarted Home Assistant once to fix a problem, and it is still there, so it will "
-        "not restart again by itself. A Self-hosted Cloud app update usually fixes this automatically.",
+        "not restart again by itself. Home Assistant itself keeps working, and Cloud may still be running. To "
+        "try once more, open the Self-hosted Cloud app and press Repair. If that does not help, a newer "
+        "Self-hosted Cloud app is needed (automatic updates install it if one is released).",
         "Self-hosted Cloud가 문제를 고치려고 Home Assistant를 한 번 재시작했지만 문제가 남아 있어, 더는 스스로 "
-        "재시작하지 않습니다. 보통 Self-hosted Cloud 앱 업데이트가 자동으로 고칩니다.",
+        "재시작하지 않습니다. Home Assistant 자체는 그대로 동작하고 Cloud도 동작 중일 수 있습니다. 한 번 더 "
+        "시도하려면 Self-hosted Cloud 앱에서 복구를 누르세요. 그래도 안 되면 새 Self-hosted Cloud 앱이 필요합니다"
+        "(새 앱이 나오면 자동 업데이트가 설치합니다).",
         "Self-hosted Cloud は問題を直すため Home Assistant を一度再起動しましたが、問題が残っているため、これ以上"
-        "自動では再起動しません。通常は Self-hosted Cloud アプリの更新で自動的に直ります。"),
+        "自動では再起動しません。Home Assistant 自体はそのまま動作し、Cloud も動作している場合があります。もう一度"
+        "試すには Self-hosted Cloud アプリで「修復」を押してください。それでも直らない場合は新しい Self-hosted Cloud "
+        "アプリが必要です(出た場合は自動更新でインストールされます)。"),
     "check_failed": (
         "Home Assistant's configuration check fails, so nothing was restarted. Settings > System > Repairs "
         "and the log show why.",
@@ -129,19 +148,22 @@ MESSAGES = {
     "degraded": (
         "Cloud is running, but a small part is limited because Home Assistant changed (for example "
         "account sign-up or the connection status in this app). Remote access, voice and backups keep "
-        "working. A Self-hosted Cloud app update fixes this by itself.",
+        "working; nothing needs doing. A newer Self-hosted Cloud app would lift the limit (automatic updates "
+        "install it if one is released).",
         "Cloud는 동작하지만 Home Assistant가 바뀌어 일부(예: 계정 가입, 이 앱의 연결 상태 표시)가 제한됩니다. "
-        "원격 접속·음성·백업은 그대로 동작합니다. Self-hosted Cloud 앱 업데이트가 스스로 고칩니다.",
+        "원격 접속·음성·백업은 그대로 동작하니 할 일은 없습니다. 새 Self-hosted Cloud 앱이 나오면 제한이 "
+        "풀립니다(자동 업데이트가 설치합니다).",
         "Cloud は動作していますが、Home Assistant が変わったため一部(アカウント登録、このアプリの接続状態表示など)"
-        "が制限されています。リモートアクセス・音声・バックアップは動作します。Self-hosted Cloud アプリの更新で"
-        "自動的に直ります。"),
+        "が制限されています。リモートアクセス・音声・バックアップは動作するので、することはありません。新しい "
+        "Self-hosted Cloud アプリが出ると制限が解除されます(自動更新でインストールされます)。"),
     "voice_off": (
         "Cloud speech through your own voice services is off because Home Assistant changed. Remote access "
-        "and login keep working. A Self-hosted Cloud app update turns it back on by itself.",
+        "and login keep working. A newer Self-hosted Cloud app would turn it back on (automatic updates "
+        "install it if one is released).",
         "Home Assistant이 바뀌어 집 음성 서비스로 가는 Cloud 음성이 꺼졌습니다. 원격 접속과 로그인은 그대로입니다. "
-        "Self-hosted Cloud 앱 업데이트가 스스로 다시 켭니다.",
+        "새 Self-hosted Cloud 앱이 나오면 다시 켜집니다(자동 업데이트가 설치합니다).",
         "Home Assistant が変わったため、自宅の音声サービスへの Cloud 音声がオフになりました。リモートアクセスと"
-        "ログインはそのままです。Self-hosted Cloud アプリの更新で自動的に戻ります。"),
+        "ログインはそのままです。新しい Self-hosted Cloud アプリが出ると元に戻ります(自動更新でインストールされます)。"),
     "voice_settings": (
         "The saved voice service addresses are not valid, so Cloud speech through your own voice services is "
         "off. Open the Self-hosted Cloud app and enter them again.",
@@ -341,6 +363,10 @@ class Manager:
             last = json.loads((self.data / "last.json").read_text())
         except (OSError, ValueError):
             last = {}
+        try:
+            core_update = json.loads((self.data / "gate.json").read_text()).get("last")
+        except (OSError, ValueError, AttributeError):
+            core_update = None
         installed = self.installed()
         migration = None
         if not installed:
@@ -360,6 +386,7 @@ class Manager:
                 "voice": self.voice() if installed else None,
                 "restarts": state.get("restarts", {}),
                 "rollback": self.rollback_target(state) if installed else None,
+                "core_update": core_update if isinstance(core_update, dict) else None,
                 "last_good": [item.get("core") for item in state.get("last_good", []) if isinstance(item, dict)]}
 
     # ----- local voice (Wyoming STT/TTS the shim uses for Cloud voice)
@@ -1023,7 +1050,7 @@ class Manager:
                     extra.append(APP_UPDATE)
             except Exception:  # noqa: BLE001 - the plain text still helps
                 pass
-        if kind in ("needs_update", "shim_not_loaded"):
+        if kind in ("needs_update", "shim_not_loaded", "repair_limit"):
             target = self.rollback_target(state)
             if target:
                 extra.append(tuple(part.format(version=target) for part in ROLLBACK))
