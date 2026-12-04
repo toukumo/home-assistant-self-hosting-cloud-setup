@@ -1,20 +1,117 @@
 <!doctype html>
-<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>기존 Cloud 서버 연결 준비</title>
-<style>body{font:16px system-ui;max-width:44rem;margin:2rem auto;padding:1rem}label{display:block;margin-top:1rem}input{max-width:100%;padding:.5rem}pre{white-space:pre-wrap;overflow-wrap:anywhere}button{padding:.7rem;margin-top:1rem}</style>
-<h1>기존 Cloud 서버 연결 준비</h1>
-<p>이 페이지는 Mac 또는 PC의 브라우저에서만 실행됩니다. 기존 서버의 공개 연결 자료를 사용해 새 HAOS 설치 앱에 전달할 파일을 만듭니다. 서버 계정이나 설정은 변경하지 않습니다.</p>
-<p><strong>주의:</strong> 현재 서버는 한 번에 하나의 Home Assistant 연결만 지원합니다. 기존 HA가 연결된 상태에서 새 HAOS를 연결하면 새 연결이 거부되거나 원격 접근이 충돌할 수 있습니다. 기존 HA를 운영 중이면 전환 계획을 확인하기 전 로그인하지 마세요.</p>
-<p>이 도구는 HTTPS 기본 포트의 단일 API 호스트와 RSA 공개키를 사용하는 기존 서버에 적합합니다. CA 인증서와 JWT 공개키는 직접 신뢰할 수 있는 경로에서 받아야 하며 지문 확인은 서버 동작을 검증하지 않습니다.</p>
-<p>서버 관리자가 신뢰할 수 있는 경로로 제공한 <strong>CA 인증서</strong>와 <strong>JWT 공개키</strong>를 선택하세요. 개인키나 계정 파일은 선택하지 마세요. URL만으로 서버의 공개키를 안전하게 확인할 수 없습니다.</p>
-<label>기존 Cloud API 호스트 이름 <input id="host" placeholder="api.your-domain.com" autocomplete="off"></label>
-<label>CA 인증서 (ca.pem) <input id="ca" type="file" accept=".pem,.crt"></label>
-<label>JWT 공개키 (jwt-public.pem) <input id="jwt" type="file" accept=".pem,.pub"></label>
-<button id="check" type="button">공개키 지문 확인</button><pre id="status" role="status"></pre>
-<label>관리자가 별도 경로로 전달한 CA 인증서 SHA-256 지문 <input id="ca-expected" autocomplete="off" disabled></label>
-<label>관리자가 별도 경로로 전달한 JWT 공개키 DER SHA-256 지문 <input id="jwt-expected" autocomplete="off" disabled></label>
-<label><input id="trust" type="checkbox" disabled> 관리자에게서 받은 SHA-256 지문과 두 값이 일치함을 확인했습니다.</label>
-<button id="download" type="button" disabled>HAOS 연결 파일 다운로드</button>
-<p>HAOS 앱 스토어에 공개 저장소 <code>https://github.com/toukumo/home-assistant-self-hosting-cloud-setup</code>를 추가하고 Self-hosted Cloud setup을 설치하세요. 앱에서 다운로드한 파일을 선택합니다. 신규 HA 설정에만 적용되며 기존 Cloud 자료가 있으면 설치를 거부합니다. 설치 후 기존 Cloud 계정으로 로그인하세요.</p>
-<script src="existing_server.js"></script><script src="existing_server_ui.js"></script></html>
+<title>기존 Link 서버 연결 준비</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    background: Canvas;
+    color: CanvasText;
+    font: 100% / 1.6 system-ui, sans-serif;
+  }
+  main {
+    box-sizing: border-box;
+    margin-inline: auto;
+    max-inline-size: 46rem;
+    padding: clamp(1rem, 4vw, 2rem);
+  }
+  h1, h2 { line-height: 1.25; margin-block-start: 0 }
+  h1 { font-size: clamp(1.5rem, 5vw, 2rem); margin-block-end: .75rem }
+  h2 { font-size: 1.125rem; margin-block-end: .5rem }
+  p { margin-block: 0 .75rem }
+  section {
+    border: 1px solid GrayText;
+    border-radius: .75rem;
+    padding: clamp(.75rem, 3vw, 1.25rem);
+    margin-block: 1.5rem;
+  }
+  .warning {
+    border-inline-start: .25rem solid currentColor;
+    padding-inline-start: .75rem;
+  }
+  .field { display: grid; gap: .25rem; margin-block: 1rem }
+  .field label { font-weight: 600 }
+  input, button { font: inherit }
+  .field input, button {
+    box-sizing: border-box;
+    max-inline-size: 100%;
+    min-block-size: 2.75rem;
+    padding: .5rem .625rem;
+  }
+  .field input { inline-size: 100%; min-inline-size: 0 }
+  .confirmation {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: .5rem;
+    min-block-size: 2.75rem;
+    margin-block: 1rem .5rem;
+  }
+  .confirmation input { margin-block-start: .3rem }
+  :focus-visible { outline: .2rem solid currentColor; outline-offset: .2rem }
+  pre, code { overflow-wrap: anywhere }
+  pre { white-space: pre-wrap; margin-block: .75rem; font-size: .875rem }
+  pre:empty, [role="status"]:empty { margin: 0 }
+  ol { padding-inline-start: 1.5rem; margin-block: .75rem 0 }
+  li + li { margin-block-start: .5rem }
+</style>
+</head>
+<body>
+<main>
+  <h1>기존 Link 서버 연결 준비</h1>
+  <p>Mac 또는 PC에서 공개 인증서와 공개키로 새 HAOS에 전달할 연결 파일을 만듭니다. 파일은 브라우저에서 처리되며 서버 계정과 설정은 변경되지 않습니다.</p>
+  <p class="warning"><strong>기존 Home Assistant가 연결되어 있다면</strong> 전환 계획을 확인하기 전에는 새 HAOS에서 로그인하지 마세요. 서버는 한 번에 하나의 연결만 지원합니다.</p>
+
+  <section aria-labelledby="server-details-title">
+    <h2 id="server-details-title">서버 정보와 공개 파일</h2>
+    <p>관리자에게 신뢰할 수 있는 경로로 받은 공개 파일을 선택하세요. 개인키나 계정 파일은 선택하지 마세요.</p>
+    <div class="field">
+      <label for="host">Link API 호스트 이름</label>
+      <span id="host-help">HTTPS 기본 포트를 사용하는 호스트 이름만 입력하세요. 예를 들어 <code>api.your-domain.com</code>입니다.</span>
+      <input id="host" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="host-help">
+    </div>
+    <div class="field">
+      <label for="ca">CA 인증서 (ca.pem)</label>
+      <input id="ca" type="file" accept=".pem,.crt">
+    </div>
+    <div class="field">
+      <label for="jwt">JWT 공개키 (jwt-public.pem)</label>
+      <input id="jwt" type="file" accept=".pem,.pub">
+    </div>
+    <button id="check" type="button">SHA-256 지문 계산</button>
+    <p id="status" role="status"></p>
+    <pre id="fingerprints"></pre>
+  </section>
+
+  <section aria-labelledby="trust-title">
+    <h2 id="trust-title">관리자가 알려 준 지문과 비교</h2>
+    <p>위에서 지문을 계산한 뒤 관리자가 별도 경로로 전달한 값을 각각 입력하세요. 지문 일치는 서버 동작을 확인하는 검사가 아닙니다.</p>
+    <div class="field">
+      <label for="ca-expected">CA 인증서 DER SHA-256 지문</label>
+      <input id="ca-expected" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="comparison" disabled>
+    </div>
+    <div class="field">
+      <label for="jwt-expected">JWT 공개키 DER SHA-256 지문</label>
+      <input id="jwt-expected" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="comparison" disabled>
+    </div>
+    <p id="comparison" role="status"></p>
+    <label class="confirmation"><input id="trust" type="checkbox" disabled>두 지문을 관리자에게 직접 확인했습니다.</label>
+    <button id="download" type="button" disabled>HAOS 연결 파일 다운로드</button>
+  </section>
+
+  <section aria-labelledby="install-title">
+    <h2 id="install-title">새 HAOS에 설치</h2>
+    <ol>
+      <li>HAOS 앱 스토어에 공개 저장소 <code>https://github.com/toukumo/home-assistant-self-hosting-cloud-setup</code>을 추가하세요.</li>
+      <li><span lang="en">Self-hosted Cloud setup</span>을 설치하고 다운로드한 <code>ha-connection.json</code>을 선택하세요. 기존 Link 자료가 있으면 앱이 설치를 중단합니다.</li>
+      <li>설치 후 기존 Link 계정으로 로그인하세요.</li>
+    </ol>
+  </section>
+</main>
+<script src="existing_server.js"></script>
+<script src="existing_server_ui.js"></script>
+</body>
+</html>

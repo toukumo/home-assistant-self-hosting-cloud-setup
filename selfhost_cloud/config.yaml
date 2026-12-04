@@ -1,5 +1,5 @@
 name: Self-hosted Link
-version: 1.9.1
+version: 1.10.0
 slug: selfhost_cloud
 description: Use Home Assistant Link (called Home Assistant Cloud before 2026.12) with your own server and keep it working after updates
 url: https://github.com/toukumo/Home-Assistant-Self-Hosting-Cloud

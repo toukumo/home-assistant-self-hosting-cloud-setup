@@ -46,9 +46,9 @@ class Supervisor:
         except ValueError:
             raise SupervisorError(f"{method} {path} returned invalid data") from None
 
-    def api(self, path: str, method: str = "GET", body: dict | None = None):
+    def api(self, path: str, method: str = "GET", body: dict | None = None, timeout: int = 120):
         """Supervisor endpoints wrap results as {"result": "ok", "data": ...}."""
-        result = self._call(path, method, body)
+        result = self._call(path, method, body, timeout)
         if not isinstance(result, dict) or result.get("result") != "ok":
             raise SupervisorError(f"{method} {path} rejected")
         return result.get("data") or {}
@@ -121,10 +121,22 @@ class Supervisor:
         return any(isinstance(job, dict) and not job.get("done") for job in jobs)
 
     def check_config(self) -> None:
-        self.api("/core/check", "POST")
+        # Supervisor runs Core's config check in a new container; slow on a small board.
+        self.api("/core/check", "POST", timeout=600)
 
     def restart_core(self) -> None:
         self.api("/core/restart", "POST")
+
+    def stop_core(self) -> None:
+        """Stop Core and wait until it has stopped (it saves its files first)."""
+        result = self._call("/core/stop", "POST", {}, timeout=600)
+        if not isinstance(result, dict) or result.get("result") != "ok":
+            raise SupervisorError("POST /core/stop rejected")
+
+    def start_core(self) -> None:
+        result = self._call("/core/start", "POST", {}, timeout=900)
+        if not isinstance(result, dict) or result.get("result") != "ok":
+            raise SupervisorError("POST /core/start rejected")
 
     def notify(self, title: str, message: str, notification_id: str) -> None:
         self._call("/core/api/services/persistent_notification/create", "POST",
