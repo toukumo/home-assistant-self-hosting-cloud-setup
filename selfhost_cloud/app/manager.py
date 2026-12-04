@@ -4,7 +4,8 @@ Layout in the HA config directory:
   custom_components/cloud/   the shim (code from this app, assets kept by the shim)
   selfhost/                  cloud.json, jwt-public.pem, ca.pem, shim-status.json
   .selfhost-cloud/           install record, original configuration.yaml,
-                             copies of the settings, removed or failed installs
+                             copies of the settings, removed or failed installs;
+                             paused/ while the official Home Assistant Link is used
 
 Rules: never touch an existing Cloud login, never edit a configuration.yaml
 that changed after install, restart Core at most once per Core version and
@@ -266,28 +267,62 @@ def write(path: Path, data: bytes, like: Path | None = None) -> None:
             os.unlink(temporary)
 
 
-def append_cloud(text: str, fragment: str) -> str:
-    """Append the cloud: block to a configuration.yaml that has none."""
-    def root(source):
-        try:
-            documents = list(yaml.compose_all(source, Loader=yaml.BaseLoader))
-        except (yaml.YAMLError, RecursionError):
-            raise Refused("configuration_unreadable") from None
-        if len(documents) != 1 or not isinstance(documents[0], yaml.MappingNode):
-            raise Refused("configuration_unreadable")
-        return documents[0]
+def _yaml_root(source: str):
+    try:
+        documents = list(yaml.compose_all(source, Loader=yaml.BaseLoader))
+    except (yaml.YAMLError, RecursionError):
+        raise Refused("configuration_unreadable") from None
+    if len(documents) != 1 or not isinstance(documents[0], yaml.MappingNode):
+        raise Refused("configuration_unreadable")
+    return documents[0]
 
+
+def _top_keys(source: str) -> list[str]:
     keys = []
-    for key, _ in root(text).value:
+    for key, _ in _yaml_root(source).value:
         if not isinstance(key, yaml.ScalarNode) or key.value == "<<":
             raise Refused("configuration_unreadable")
         keys.append(key.value)
-    if "cloud" in keys:
-        raise Refused("cloud_configured")
     if len(keys) != len(set(keys)):
         raise Refused("configuration_unreadable")
+    return keys
+
+
+def split_cloud(text: str) -> tuple[str, str]:
+    """configuration.yaml without its top-level cloud: block, and that block."""
+    keys = _top_keys(text)
+    if keys.count("cloud") != 1:
+        raise Refused("configuration_unreadable")
+    entries = [(k, v) for k, v in _yaml_root(text).value if k.value == "cloud"]
+    key, value = entries[0]
+    if key.start_mark.column != 0:
+        raise Refused("configuration_unreadable")
+    last = value
+    while True:  # the deepest last value ends the block (a mapping's own end mark runs on)
+        if isinstance(last, yaml.MappingNode) and last.value and last.flow_style is not True:
+            last = last.value[-1][1]
+        elif isinstance(last, yaml.SequenceNode) and last.value and last.flow_style is not True:
+            last = last.value[-1]
+        else:
+            break
+    end = last.end_mark.line + (1 if last.end_mark.column else 0)
+    lines = text.splitlines(keepends=True)
+    start = key.start_mark.line
+    while start > 0 and not lines[start - 1].strip():
+        start -= 1  # the blank lines append_cloud put before the block
+    block = "".join(lines[key.start_mark.line:end])
+    rest = "".join(lines[:start] + lines[end:])
+    if _top_keys(rest) != [k for k in keys if k != "cloud"] or not block.startswith("cloud:"):
+        raise Refused("configuration_unreadable")
+    return rest, block
+
+
+def append_cloud(text: str, fragment: str) -> str:
+    """Append the cloud: block to a configuration.yaml that has none."""
+    if "cloud" in _top_keys(text):
+        raise Refused("cloud_configured")
     new = text.rstrip() + "\n\n" + fragment
-    blocks = [value for key, value in root(new).value if key.value == "cloud"]
+    blocks = [value for key, value in _yaml_root(new).value if key.value == "cloud"]
     if len(blocks) != 1 or not isinstance(blocks[0], yaml.MappingNode) or [
             k.value for k, _ in blocks[0].value] != ["mode", *SERVER_FIELDS]:
         raise Refused("configuration_unreadable")
@@ -388,6 +423,7 @@ class Manager:
             except (OSError, ValueError, AttributeError, Refused):
                 server = None
         return {"installed": installed, "kind": self.kind() if installed else None,
+                "paused": installed and self.paused(),
                 "server": server, "app": self.app_version,
                 "logged_in": self.logged_in(), "migration": migration,
                 "shim_version": self.shim_version, "build": self.build,
@@ -413,6 +449,8 @@ class Manager:
         try:
             if not self.installed():
                 raise Refused("not_installed")
+            if self.paused():
+                raise Refused("paused")
             if self.supervisor.busy():
                 # The shim reads voice settings at start; never save without the restart.
                 raise Refused("busy_backup")
@@ -528,6 +566,8 @@ class Manager:
         if not self.lock.acquire(blocking=False):
             raise Refused("busy")
         try:
+            if self.paused():
+                raise Refused("paused")
             if self.kind() != "migrated" or not (self.journal / "previous/cloud").is_dir():
                 raise Refused("nothing_to_undo")
             self._undo_files()
@@ -627,6 +667,8 @@ class Manager:
         try:
             if not self.installed():
                 raise Refused("not_installed")
+            if self.paused():
+                raise Refused("paused")
             if self.kind() == "migrated":
                 raise Refused("use_undo")
             if self.logged_in():
@@ -647,6 +689,194 @@ class Manager:
             self.supervisor.check_config()
             self.supervisor.restart_core()
             return self._event("removed_restarting")
+        finally:
+            self.lock.release()
+
+    # ----- use the official Home Assistant Link for a while, and come back
+    # Files that belong to Self-hosted Link while it runs, by name in paused/.
+    # .storage/cloud is moved as a whole (never edited) so a Nabu Casa sign-in
+    # on the official Link cannot reset the self-hosted preferences.
+    SWITCHED = (("cloud", "custom_components/cloud"), ("dot-cloud", ".cloud"), ("storage-cloud", ".storage/cloud"))
+
+    def paused(self) -> bool:
+        """Switched to the official Link, or in the middle of switching."""
+        return bool(self._switch_state())
+
+    def _switch_state(self) -> dict:
+        try:
+            value = json.loads(read(self.journal / "paused/state.json", 16384))
+            return value if isinstance(value, dict) else {}
+        except (OSError, ValueError, Refused):
+            return {}
+
+    def _set_switch(self, **values) -> None:
+        state = self._switch_state()
+        state.update(values)
+        write(self.journal / "paused/state.json", json.dumps(state).encode())
+
+    def _aside(self, live: Path, label: str) -> None:
+        """Move a live file or folder into a new kept folder; never delete."""
+        self.journal.mkdir(mode=0o700, exist_ok=True)
+        keep = Path(tempfile.mkdtemp(prefix=f"{label}-{int(time.time())}-", dir=self.journal))
+        os.rename(live, keep / live.name)
+
+    def _undo_pause_files(self) -> None:
+        """Put every moved item back (idempotent). Live copies that appeared meanwhile are kept aside."""
+        paused, path = self.journal / "paused", self.config / "configuration.yaml"
+        for name, live in self.SWITCHED:
+            if (paused / name).exists() or (paused / name).is_symlink():
+                target = self.config / live
+                if target.exists() or target.is_symlink():
+                    self._aside(target, "conflict")
+                os.rename(paused / name, target)
+        state = self._switch_state()
+        try:
+            if sha256(read(path)) == state.get("official_sha256"):
+                write(path, read(paused / "configuration.yaml"), like=path)
+        except FileNotFoundError:
+            pass
+
+    def _finish_resume_files(self) -> None:
+        """Self-hosted files back in place (idempotent); what the official Link wrote is kept aside."""
+        paused, path = self.journal / "paused", self.config / "configuration.yaml"
+        state = self._switch_state()
+        for name, live in self.SWITCHED:
+            if (paused / name).exists() or (paused / name).is_symlink():
+                target = self.config / live
+                if target.exists() or target.is_symlink():
+                    self._aside(target, "official")
+                os.rename(paused / name, target)
+        current = read(path)
+        if sha256(current) == state.get("official_sha256"):
+            write(path, read(paused / "configuration.yaml"), like=path)
+        elif sha256(current) != state.get("original_sha256"):
+            # Edited while on the official Link: keep the edits, add the cloud: block back.
+            try:
+                text = current.decode("utf-8")
+            except UnicodeError:
+                raise Refused("configuration_unreadable") from None
+            if "cloud" not in _top_keys(text):
+                new = text.rstrip() + "\n\n" + read(paused / "cloud-block.yaml").decode("utf-8")
+                _top_keys(new)
+                write(path, new.encode("utf-8"), like=path)
+        os.rename(paused, self.journal / f"resumed-{int(time.time())}")
+
+    def recover_switch(self) -> str | None:
+        """Finish or undo a switch an app restart interrupted; Core is started again."""
+        phase = self._switch_state().get("phase")
+        if phase not in ("pausing", "resuming"):
+            return None
+        try:
+            if phase == "pausing":
+                self._undo_pause_files()
+                for leftover in (self.journal / "paused").iterdir():
+                    if leftover.name not in ("state.json", "configuration.yaml", "cloud-block.yaml"):
+                        raise Refused("unknown_layout")
+                os.rename(self.journal / "paused", self.journal / f"pause-undone-{int(time.time())}")
+            else:
+                self._finish_resume_files()
+        finally:
+            self._safe(self.supervisor.start_core)
+        return self._event("switch_recovered", phase=phase)["state"]
+
+    def use_official(self) -> dict:
+        """Owner pressed "Use the official Home Assistant Link".
+
+        With Core stopped, the shim, .cloud (logins, remote certificates) and
+        .storage/cloud move into .selfhost-cloud/paused/ and the cloud: block
+        leaves configuration.yaml. Core then starts its built-in Link with Nabu
+        Casa, signed out. Every step is recorded, so an interrupted switch is
+        undone at the next start; Core is always started again.
+        """
+        if not self.lock.acquire(blocking=False):
+            raise Refused("busy")
+        try:
+            if not self.installed():
+                raise Refused("not_installed")
+            if self._switch_state():
+                raise Refused("paused")
+            if self.supervisor.busy():
+                raise Refused("busy_backup")
+            path = self.config / "configuration.yaml"
+            for _, live in self.SWITCHED:
+                if (self.config / live).is_symlink():
+                    raise Refused("unsafe_file")
+            if not self.shim.is_dir():
+                raise Refused("unsafe_file")
+            original = read(path)
+            try:
+                rest, block = split_cloud(original.decode("utf-8"))
+            except UnicodeError:
+                raise Refused("configuration_unreadable") from None
+            stripped = rest.encode("utf-8")
+            paused = self.journal / "paused"
+            if paused.exists():
+                self._aside(paused, "paused-leftover")
+            paused.mkdir(mode=0o700)
+            write(paused / "configuration.yaml", original)
+            write(paused / "cloud-block.yaml", block.encode("utf-8"))
+            self._set_switch(phase="pausing", at=now(), app=self.app_version,
+                             original_sha256=sha256(original), official_sha256=sha256(stripped))
+            self._event("pausing")
+            failure = None
+            try:
+                self.supervisor.stop_core()
+                if read(path) != original:
+                    raise Refused("configuration_changed")
+                for name, live in self.SWITCHED:
+                    if (self.config / live).exists():
+                        os.rename(self.config / live, paused / name)
+                write(path, stripped, like=path)
+                self.supervisor.check_config()
+                self._set_switch(phase="paused")
+            except Exception as err:  # noqa: BLE001 - put everything back, start Core
+                failure = err
+                try:
+                    self._undo_pause_files()
+                    os.rename(paused, self.journal / f"pause-failed-{int(time.time())}")
+                except Exception:  # noqa: BLE001 - recover_switch finishes it at the next pass
+                    pass
+            finally:
+                self._safe(self.supervisor.start_core)
+            if failure is not None:
+                self._event("pause_failed")
+                if isinstance(failure, Refused):
+                    raise failure
+                raise Refused("check_failed")
+            return self._event("paused")
+        finally:
+            self.lock.release()
+
+    def back_to_selfhosted(self) -> dict:
+        """Owner pressed "Back to Self-hosted Link": put the paused files back exactly."""
+        if not self.lock.acquire(blocking=False):
+            raise Refused("busy")
+        try:
+            if self._switch_state().get("phase") != "paused":
+                raise Refused("not_paused")
+            if self.supervisor.busy():
+                raise Refused("busy_backup")
+            if not (self.journal / "paused/cloud").is_dir():
+                raise Refused("unknown_layout")
+            self._set_switch(phase="resuming", resumed_at=now())
+            self._event("resuming")
+            checked = True
+            try:
+                self.supervisor.stop_core()
+                self._finish_resume_files()
+                state = self._load()
+                state["notified"] = {}
+                self._save(state)
+                try:
+                    self.supervisor.check_config()
+                except Exception:  # noqa: BLE001 - the files are the ones that ran before
+                    checked = False
+            finally:
+                self._safe(self.supervisor.start_core)
+            if not checked:
+                self._event("resumed_check_failed")
+                raise Refused("check_failed")
+            return self._event("resumed_restarting")
         finally:
             self.lock.release()
 
@@ -704,6 +934,25 @@ class Manager:
         try:
             if not self.installed():
                 return self._event("not_installed")
+            try:
+                if self.recover_switch():
+                    return {"state": "switch_recovered"}
+            except Exception as err:  # noqa: BLE001 - reported; tried again next pass
+                return self._event("switch_stuck", reason=getattr(err, "reason", type(err).__name__))
+            if self.paused():
+                # The owner chose the official Link: nothing to watch or repair,
+                # but Core must not stay stopped after a switch.
+                if not self.supervisor.core_running():
+                    state = self._load()
+                    try:
+                        age = (datetime.now(UTC) - datetime.fromisoformat(state.get("paused_start_try", ""))).total_seconds()
+                    except ValueError:
+                        age = 3600
+                    if age >= 3600:
+                        state["paused_start_try"] = now()
+                        self._save(state)
+                        self._safe(self.supervisor.start_core)
+                return self._event("paused")
             if not self.supervisor.core_running():
                 state = self._load()
                 state.setdefault("core_down_since", now())
@@ -912,6 +1161,8 @@ class Manager:
         try:
             if not self.installed():
                 raise Refused("not_installed")
+            if self.paused():
+                raise Refused("paused")
             state = self._load()
             version = self.supervisor.core_version()
             target = self.rollback_target(state, version)
@@ -1084,6 +1335,8 @@ class Manager:
         try:
             if not self.installed():
                 raise Refused("not_installed")
+            if self.paused():
+                raise Refused("paused")
             changed = self.ensure_files()
             state = self._load()
             state["notified"] = {}

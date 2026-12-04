@@ -41,6 +41,13 @@ Under **Voice services** enter `tcp://IP:port` for STT and TTS (and optionally J
 
 **Disconnect** restores your original `configuration.yaml`. It is available before you sign in to Link.
 
+## Using the official Home Assistant Link for a while
+
+**Use the official Home Assistant Link** switches this Home Assistant to Nabu Casa's official Link, for example to look at it or to use a Nabu Casa subscription. Home Assistant stops and starts once. Self-hosted Link is paused: remote access, Google and voice through your server are off until you come back. Your Self-hosted Link login, certificates and Link settings (`.cloud`, `.storage/cloud` and the `cloud:` block) are moved aside unchanged while Home Assistant is stopped, so signing in to Nabu Casa meanwhile cannot change them.
+**Back to Self-hosted Link** puts everything back exactly as it was; whatever the official Link wrote meanwhile is kept aside in `.selfhost-cloud/`, never deleted. If the app or the board restarts in the middle of a switch, the app finishes or undoes it by itself and starts Home Assistant again.
+
+공식 Home Assistant Link 잠시 쓰기: **공식 Home Assistant Link 사용**을 누르면 Home Assistant가 한 번 멈췄다 다시 시작하면서 Nabu Casa의 공식 Link로 바뀝니다. 그동안 Self-hosted Link는 멈추고(서버를 통한 원격 접속·Google·음성 꺼짐), 로그인·인증서·설정은 그대로 보관됩니다. **Self-hosted Link로 돌아가기**를 누르면 전환 전과 똑같이 돌아옵니다.
+
 ## Already using the older setup app?
 
 If Link was installed by the older "Self-hosted Cloud setup" app, this app shows **Move to this app**.

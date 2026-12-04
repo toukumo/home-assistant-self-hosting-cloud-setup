@@ -45,6 +45,7 @@ input{display:block;margin-block:8px;font:inherit;max-width:100%;width:22rem}lab
 <button class="main" id="do-migrate" data-t="migrate"></button></section>
 <section id="manage" hidden><dl id="facts"></dl><button class="main" id="do-repair" data-t="repair"></button>
 <button id="do-remove" data-t="remove"></button><button id="do-undo" data-t="undo" hidden></button></section>
+<section id="official" hidden><h2 id="of-title"></h2><p id="of-help"></p><button id="do-official"></button></section>
 <section id="rollback" hidden><h2 id="rb-title"></h2><p id="rb-help"></p><button class="main" id="do-rollback"></button></section>
 <section id="voice" hidden><h2 data-t="voiceTitle"></h2><p data-t="voiceHelp"></p><p id="v-state" role="status"></p>
 <label>STT <input id="v-stt" inputmode="url" placeholder="tcp://192.168.1.10:10300"></label><button class="vcheck" data-k="stt" data-t="check"></button>
@@ -97,6 +98,19 @@ ja:{signedIn:'Link に接続され、ログインしています。',signIn:'Lin
  reasons:{cloud_login_exists:'この Home Assistant には既に Link ログインがあります(Nabu Casa の試用など)。そのままにしています。設定 → Home Assistant Link(2026.12 より前は Home Assistant Cloud)でログアウトしてから接続し直してください。',cloud_configured:'configuration.yaml に既に cloud: 設定があります。使っていないと確実な場合だけご自身で削除するか、サーバー管理者に相談してください。',unknown_layout:'このアプリが認識できない以前の Link コピーがあります。何も変更していません。サーバー管理者に相談してください。',custom_cloud_exists:'別のカスタム Link 統合が入っています。何も変更していません。サーバー管理者に相談してください。',configuration_changed:'設定後に configuration.yaml が変更されたため、アプリは自動で戻しません。接続を維持するか、サーバー管理者に相談してください。',no_rollback:'戻せる以前のバージョンがありません。'},
  rollbackTitle:'今すぐ Link を戻す',rollbackHelp:'Home Assistant の更新後に Link が止まり、以前のバージョンでは動作していました。今そのバージョンに戻すか、対応する新しいアプリを待つことができます。Home Assistant が先にバックアップします。更新後の変更は元に戻る場合があります。',rollback:'{v} に戻す',confirmRollback:'Home Assistant {v} に戻しますか?先にバックアップしてから Home Assistant が再起動します。更新後の変更は元に戻る場合があります。'}};
 const M=MORE[lang]||MORE.en;Object.assign(L.reasons,M.reasons);
+const OFF={en:{title:'Official Home Assistant Link',help:'Switch this Home Assistant to the official Home Assistant Link by Nabu Casa, for example to look at it or to use a Nabu Casa subscription. Self-hosted Link stops until you come back: remote access, Google and voice through your server are off. Your Self-hosted Link login and settings are kept and come back unchanged. Home Assistant stops and starts once.',use:'Use the official Home Assistant Link',confirmUse:'Switch to the official Home Assistant Link now? Home Assistant stops and starts once.',
+ paused:'Home Assistant is using the official Home Assistant Link. Self-hosted Link is paused; its login and settings are kept.',back:'Back to Self-hosted Link',backHelp:'Puts Self-hosted Link back exactly as it was. Anything signed in on the official Link is kept aside. Home Assistant stops and starts once.',confirmBack:'Go back to Self-hosted Link now? Home Assistant stops and starts once.',
+ reasons:{paused:'Self-hosted Link is paused. Press Back to Self-hosted Link first.',not_paused:'Self-hosted Link is not paused.'},
+ events:{pausing:'Switching to the official Link…',paused:'Using the official Home Assistant Link',pause_failed:'Switching did not work; nothing changed',resuming:'Going back to Self-hosted Link…',resumed_restarting:'Back on Self-hosted Link',resumed_check_failed:'Back on Self-hosted Link, but Home Assistant reported a configuration problem; press Repair'}},
+ko:{title:'공식 Home Assistant Link',help:'이 Home Assistant를 Nabu Casa의 공식 Home Assistant Link로 전환합니다(예: 공식 화면 확인, Nabu Casa 구독 사용). 돌아올 때까지 Self-hosted Link가 멈춰 서버를 통한 원격 접속·Google·음성을 쓸 수 없습니다. Self-hosted Link 로그인과 설정은 그대로 보관됐다가 돌아올 때 그대로 돌아옵니다. Home Assistant가 한 번 멈췄다 다시 시작합니다.',use:'공식 Home Assistant Link 사용',confirmUse:'지금 공식 Home Assistant Link로 전환할까요? Home Assistant가 한 번 멈췄다 다시 시작합니다.',
+ paused:'Home Assistant가 공식 Home Assistant Link를 쓰고 있습니다. Self-hosted Link는 멈춰 있고 로그인과 설정은 보관돼 있습니다.',back:'Self-hosted Link로 돌아가기',backHelp:'Self-hosted Link를 전환 전과 똑같이 되돌립니다. 공식 Link에서 로그인한 정보는 따로 보관됩니다. Home Assistant가 한 번 멈췄다 다시 시작합니다.',confirmBack:'지금 Self-hosted Link로 돌아갈까요? Home Assistant가 한 번 멈췄다 다시 시작합니다.',
+ reasons:{paused:'Self-hosted Link가 멈춰 있습니다. 먼저 Self-hosted Link로 돌아가기를 누르세요.',not_paused:'Self-hosted Link는 멈춰 있지 않습니다.'},
+ events:{pausing:'공식 Link로 전환하는 중…',paused:'공식 Home Assistant Link 사용 중',pause_failed:'전환하지 못해 아무것도 바뀌지 않았습니다',resuming:'Self-hosted Link로 돌아가는 중…',resumed_restarting:'Self-hosted Link로 돌아옴',resumed_check_failed:'Self-hosted Link로 돌아왔지만 Home Assistant가 설정 문제를 알렸습니다. 복구를 누르세요'}},
+ja:{title:'公式の Home Assistant Link',help:'この Home Assistant を Nabu Casa の公式 Home Assistant Link に切り替えます(公式の画面の確認、Nabu Casa のサブスクリプション利用など)。戻すまで Self-hosted Link は止まり、サーバー経由のリモートアクセス・Google・音声は使えません。Self-hosted Link のログインと設定は保管され、戻すとそのまま戻ります。Home Assistant が一度停止して再起動します。',use:'公式の Home Assistant Link を使う',confirmUse:'今すぐ公式の Home Assistant Link に切り替えますか？Home Assistant が一度停止して再起動します。',
+ paused:'Home Assistant は公式の Home Assistant Link を使っています。Self-hosted Link は一時停止中で、ログインと設定は保管されています。',back:'Self-hosted Link に戻す',backHelp:'Self-hosted Link を切り替え前とまったく同じ状態に戻します。公式の Link でログインした情報は別に保管されます。Home Assistant が一度停止して再起動します。',confirmBack:'今すぐ Self-hosted Link に戻しますか？Home Assistant が一度停止して再起動します。',
+ reasons:{paused:'Self-hosted Link は一時停止中です。先に「Self-hosted Link に戻す」を押してください。',not_paused:'Self-hosted Link は一時停止していません。'},
+ events:{pausing:'公式の Link に切り替えています…',paused:'公式の Home Assistant Link を使用中',pause_failed:'切り替えられなかったため何も変わっていません',resuming:'Self-hosted Link に戻しています…',resumed_restarting:'Self-hosted Link に戻りました',resumed_check_failed:'Self-hosted Link に戻りましたが、Home Assistant が設定の問題を報告しました。「修復」を押してください'}}};
+const O=OFF[lang]||OFF.en;Object.assign(L.reasons,O.reasons);Object.assign(M.events,O.events);
 document.documentElement.lang=['ko','ja'].includes(lang)?lang:'en';
 for(const e of document.querySelectorAll('[data-t]'))e.textContent=L[e.dataset.t]||e.dataset.t;
 const $=s=>document.querySelector(s),result=$('#result');
@@ -109,9 +123,13 @@ function fact(k,v){const dt=document.createElement('dt'),dd=document.createEleme
 async function load(){$('#summary').textContent=L.checking;try{const s=await (await fetch('./status')).json();
  const m=s.migration||{},canMove=!s.installed&&m.possible;
  $('#install').hidden=s.installed||canMove||(m.reason&&m.reason!=='no_previous_copy');$('#migrate').hidden=!canMove;
- $('#manage').hidden=!s.installed;$('#voice').hidden=!s.installed;$('#facts').textContent='';
+ $('#manage').hidden=!s.installed;$('#voice').hidden=!s.installed;$('#facts').textContent='';$('#official').hidden=!s.installed;
  $('#do-undo').hidden=s.kind!=='migrated';$('#do-remove').hidden=s.kind==='migrated';
  if(!s.installed){$('#summary').textContent=canMove||!m.reason||m.reason==='no_previous_copy'?L.notInstalled:reason(m.reason);return}
+ const ob=$('#do-official');$('#of-title').textContent=O.title;
+ if(s.paused){$('#summary').textContent=O.paused;$('#manage').hidden=true;$('#voice').hidden=true;$('#rollback').hidden=true;
+  $('#of-help').textContent=O.backHelp;ob.textContent=O.back;ob.className='main';ob.dataset.a='back';return}
+ $('#of-help').textContent=O.help;ob.textContent=O.use;ob.className='';ob.dataset.a='use';
  const shim=s.shim||{},last=s.last||{},running=shim.state==='running';
  const offline=running&&shim.logged_in===true&&shim.iot_connected===false;
  $('#summary').textContent=!shim.state?M.starting:(!running?(M.states[shim.state]||shim.state):(offline?M.offline:(s.logged_in?M.signedIn:M.signIn)));
@@ -119,7 +137,7 @@ async function load(){$('#summary').textContent=L.checking;try{const s=await (aw
  if(running&&typeof shim.remote_connected==='boolean')fact(M.remote,shim.remote_connected?M.on:M.off);
  fact(L.lastCheck,last.at?(M.events[last.state]||last.state)+' · '+new Date(last.at).toLocaleString():'-');
  fact(L.server,s.server||'-');fact(L.core,shim.core||'-');
-  const u=s.core_update;if(u&&u.state){const k={compatible:'compatible',no_update:'no_update',unchecked:'unchecked',held:'held',held_unknown_entity:'held',skipped_by_owner:'held',released_by_owner:'held'}[u.state]||'other';if(!(u.at>Date.now()/1000-3600))k='stopped';fact(M.coreUpdate,M.upd[k].replace('{v}',u.latest||''))}
+  const u=s.core_update;if(u&&u.state){let k={compatible:'compatible',no_update:'no_update',unchecked:'unchecked',held:'held',held_unknown_entity:'held',skipped_by_owner:'held',released_by_owner:'held'}[u.state]||'other';if(!(u.at>Date.now()/1000-3600))k='stopped';fact(M.coreUpdate,M.upd[k].replace('{v}',u.latest||''))}
  fact(M.details,[M.app+' '+(s.app||'-'),'shim '+(shim.shim||'-'),shim.reason||'',last.reason||last.why||''].filter(Boolean).join(' · '));
  $('#rollback').hidden=!s.rollback;$('#rb-title').textContent=M.rollbackTitle;$('#rb-help').textContent=M.rollbackHelp;
  $('#do-rollback').textContent=M.rollback.replace('{v}',s.rollback||'');$('#do-rollback').dataset.v=s.rollback||'';
@@ -137,6 +155,8 @@ $('#do-remove').onclick=()=>{if(confirm(L.confirmRemove))post('remove',{})};
 $('#do-migrate').onclick=()=>post('migrate',{});
 $('#do-rollback').onclick=()=>{const v=$('#do-rollback').dataset.v;if(v&&confirm(M.confirmRollback.replace('{v}',v)))post('rollback',{})};
 $('#do-undo').onclick=()=>{if(confirm(L.confirmUndo))post('undo',{})};
+async function waitBack(){for(let i=0;i<72;i++){await new Promise(r=>setTimeout(r,5000));try{const r=await fetch('./status');if(r.ok){load();return}}catch(_){}}load()}
+$('#do-official').onclick=()=>{const back=$('#do-official').dataset.a==='back';if(confirm(back?O.confirmBack:O.confirmUse))post(back?'selfhosted':'official',{}).then(waitBack)};
 load();
 </script></html>"""
 
@@ -169,7 +189,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if (self.client_address[0] != INGRESS_PEER
-                or self.path not in ("/install", "/repair", "/remove", "/migrate", "/undo", "/voice", "/voice/check", "/rollback")
+                or self.path not in ("/install", "/repair", "/remove", "/migrate", "/undo", "/voice", "/voice/check",
+                                     "/rollback", "/official", "/selfhosted")
                 or self.headers.get_all("X-Setup-Token", []) != [self.server.token]):
             return self.reply(403, {"reason": "ingress_only"})
         try:
@@ -192,6 +213,10 @@ class Handler(BaseHTTPRequestHandler):
                 result = manager.undo()
             elif self.path == "/rollback":
                 result = manager.rollback()
+            elif self.path == "/official":
+                result = manager.use_official()
+            elif self.path == "/selfhosted":
+                result = manager.back_to_selfhosted()
             elif self.path in ("/voice", "/voice/check"):
                 try:
                     request = json.loads(body)
