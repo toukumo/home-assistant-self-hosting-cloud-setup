@@ -260,9 +260,12 @@ def guard_updates(manager: Manager, gate: Gate, stop: threading.Event) -> None:
             refreshed = time.monotonic()
             try:
                 refresh_versions(gate.supervisor)
+                LOG.info("Asked Home Assistant to look for new versions")
                 stop.wait(30)  # let Supervisor fetch the version list first
-            except Exception:  # noqa: BLE001 - Supervisor's daily check still runs
-                LOG.info("Could not ask Home Assistant to look for new versions")
+            except Exception as err:  # noqa: BLE001 - Supervisor's daily check still runs
+                # Usually Home Assistant is restarting; try again on a later pass.
+                refreshed -= VERSION_REFRESH_SECONDS - INTERVAL
+                LOG.info("Could not ask Home Assistant to look for new versions (%s)", err)
         try:
             if manager.installed():
                 result = gate.run()
