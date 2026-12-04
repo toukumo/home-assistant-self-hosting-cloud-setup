@@ -7,7 +7,7 @@
 
 Setup with the recommended app: add this repository, install and start **Self-hosted Link**, open it,
 choose the `ha-connection.json` file from your server administrator and press **Connect**.
-After Home Assistant restarts, sign in under Settings 竊・Home Assistant Cloud.
+After Home Assistant restarts, sign in under Settings → Home Assistant Link (called Home Assistant Cloud before 2026.12).
 
 Already using the older setup app or another self-hosted Cloud copy? Install **Self-hosted Link** and press
 **Move to this app**: your Link login and `configuration.yaml` stay, the older copy is kept aside, and **Undo move**
