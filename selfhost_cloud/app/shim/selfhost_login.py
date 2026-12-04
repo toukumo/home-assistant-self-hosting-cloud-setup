@@ -1,4 +1,4 @@
-"""Login client for the self-hosted Cloud server.
+"""Login client for the self-hosted Link server.
 
 hass-nabucasa normally builds a pycognito client that talks to AWS. The shim
 replaces that factory so the same calls reach the self-hosted server instead.
@@ -116,7 +116,7 @@ class LocalCognito:
             raise error("UnknownError", f"Unexpected server response ({err.code})") from None
         except (OSError, ValueError):
             # URLError, TLS failures and timeouts are OSError subclasses.
-            raise error("EndpointConnectionError", "Cannot reach the self-hosted Cloud server") from None
+            raise error("EndpointConnectionError", "Cannot reach the self-hosted Link server") from None
         if len(body) > MAX_RESPONSE:
             raise error("UnknownError", "Server response too large")
         try:
