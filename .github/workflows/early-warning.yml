@@ -1,0 +1,36 @@
+name: Early warning for new Home Assistant releases
+
+on:
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: early-warning
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+  actions: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Check the newest release and beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -I .github/early_warning.py selfhost_cloud/app
+      - name: Keep this schedule alive
+        # GitHub turns off scheduled workflows in a repository with no activity for
+        # 60 days; enabling the workflow again keeps it running without commits.
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow enable early-warning.yml --repo "$GITHUB_REPOSITORY" || true

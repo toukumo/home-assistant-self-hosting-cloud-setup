@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import stat
@@ -205,6 +206,11 @@ ROLLBACK = (
     "지금 Cloud를 되살리려면 Self-hosted Cloud 앱에서 \"{version}(으)로 되돌리기\"를 누르세요(먼저 백업합니다).",
     "今すぐ Cloud を戻すには、Self-hosted Cloud アプリで「{version} に戻す」を押してください(先にバックアップします)。")
 UPDATE_KINDS = ("needs_update", "shim_not_loaded", "repair_limit", "degraded", "voice_off")
+# Cloud is down and only a newer app can bring it back: install that app as soon
+# as Supervisor offers it, instead of waiting for Supervisor's own auto-update
+# (which skips releases younger than a day and runs every 16 hours).
+FAST_UPDATE_EVENTS = frozenset({"needs_update", "shim_not_loaded", "repair_limit"})
+APP_UPDATE_ENTITY = "update.self_hosted_cloud_update"
 
 
 class Refused(Exception):
@@ -998,6 +1004,70 @@ class Manager:
         except ValueError:
             return False
         return age.total_seconds() > 20 * 60
+
+    def fast_app_update(self, event: dict) -> str | None:
+        """After a pass that left Cloud down for want of a newer app, install one now.
+
+        Only then: while Cloud works, a new release waits for Supervisor's
+        normal auto-update, so a faulty release cannot break a working home at
+        once. Each offered version is tried once. Returns the version asked for.
+        """
+        if not isinstance(event, dict) or event.get("state") not in FAST_UPDATE_EVENTS:
+            return None
+        if not self.lock.acquire(blocking=False):
+            return None
+        try:
+            # repair_limit can also come while Cloud still runs (an older shim, or a
+            # restart the shim asked for): then the normal, day-old update applies.
+            status = self.shim_status() or {}
+            if status.get("state") == "running" and status.get("core") == self.supervisor.core_version():
+                return None
+            info = self.supervisor.app_info()
+            latest = info.get("version_latest") if isinstance(info, dict) else None
+            if info.get("update_available") is not True or not isinstance(latest, str) \
+                    or latest == self.app_version:
+                return None
+            state = self._load()
+            tried = state.get("fast_update") if isinstance(state.get("fast_update"), dict) else {}
+            if latest in tried or self.supervisor.busy():
+                return None
+            entity = self._app_update_entity(latest)
+            if entity is None:
+                return None
+            state["fast_update"] = {latest: now()}
+            self._save(state)
+            try:
+                # Through Home Assistant: Supervisor does not let an app update itself.
+                # Kept under the lock so Repair or Go back cannot start meanwhile.
+                self.supervisor.call_service("update", "install", {"entity_id": entity})
+            except Exception as err:  # noqa: BLE001
+                if re.search(r"\(\d{3}\)$", str(err)):
+                    # Refused (for example the owner skipped this version): nothing
+                    # started; look again next pass rather than never.
+                    state["fast_update"] = {}
+                    self._save(state)
+                    return None
+                # The update stops this app, so a cut connection is expected.
+            return latest
+        except Exception:  # noqa: BLE001 - Supervisor's own auto-update still applies
+            return None
+        finally:
+            self.lock.release()
+
+    def _app_update_entity(self, latest: str) -> str | None:
+        """This app's update entity, found by its versions rather than only its name."""
+        def matches(item) -> bool:
+            attributes = item.get("attributes") if isinstance(item, dict) else None
+            return isinstance(attributes, dict) and attributes.get("installed_version") == self.app_version \
+                and attributes.get("latest_version") == latest
+        usual = self.supervisor.core_state(APP_UPDATE_ENTITY)
+        if matches(usual):
+            return APP_UPDATE_ENTITY
+        found = [item.get("entity_id") for item in self.supervisor.core_states()
+                 if isinstance(item, dict) and str(item.get("entity_id", "")).startswith("update.")
+                 and matches(item)
+                 and "self-hosted cloud" in str((item.get("attributes") or {}).get("title", "")).lower()]
+        return found[0] if len(found) == 1 else None
 
     def repair(self) -> dict:
         """User pressed Repair: put files back and restart once more."""

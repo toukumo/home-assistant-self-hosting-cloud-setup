@@ -15,6 +15,8 @@ Connects the built-in Home Assistant Cloud to your own Cloud server and keeps it
 - If Home Assistant changes in a way the app does not know, Cloud stays stopped so your login is safe, and a notification says what you can do.
 - Before you install a Home Assistant update, the app reads that release's public Cloud files (GitHub and PyPI; nothing about your home is sent) and checks them against the same rules. If Cloud would stop, it presses **Skip** on that update for you and explains why; Home Assistant keeps running as it is. If a newer app version supports that release later, the update is offered again by itself. A skip you set yourself is never undone. To install a held update anyway: **Settings → Updates → Show skipped**.
   Keep automatic updates for Home Assistant Core off; otherwise the app can only warn.
+  Home Assistant itself looks for new Core and OS versions once a day; the app asks it to look every hour, so a new release is checked within about an hour.
+- If Cloud is down and only a newer version of this app can fix it, the app installs that version as soon as Home Assistant offers it, instead of waiting the day Home Assistant normally waits before an automatic app update. While Cloud works, new app versions arrive through the normal automatic update.
 - A change that only touches one feature (for example account sign-up, or your own voice services) turns off just that feature, keeps the rest of Cloud running, and says so in a notification.
 - If Cloud stops after a Home Assistant update and worked on an earlier version, the app page shows **Go back to <version>**. It installs that earlier Home Assistant (a backup is made first) and holds back the newer one. It never goes back to 2026.11.2, and it only acts when you press the button.
 
@@ -56,7 +58,9 @@ If the older copy sends Cloud voice to your own speech services, those settings 
 
 앱은 5분마다 상태를 확인하고, 업데이트 뒤 문제가 있으면 스스로 복구합니다. 알 수 없는 변경이면 로그인을 보호하려고 Cloud를 멈추고, 할 수 있는 조치를 알림으로 알려 줍니다.
 
-Home Assistant 업데이트가 뜨면, 설치하기 전에 앱이 그 버전의 공개 Cloud 파일(GitHub·PyPI, 집 정보는 보내지 않음)을 같은 규칙으로 검사합니다. Cloud가 멈출 버전이면 그 업데이트를 대신 **건너뛰기**하고 이유를 알립니다. Home Assistant는 지금 버전으로 계속 동작합니다. 나중에 새 앱 버전이 그 버전을 지원하면 업데이트가 저절로 다시 표시됩니다. 직접 건너뛴 업데이트는 건드리지 않습니다. 그래도 설치하려면 **설정 → 업데이트 → 건너뛴 항목 표시**에서 설치하세요. Home Assistant Core의 자동 업데이트는 꺼 두세요. 켜져 있으면 앱은 경고만 할 수 있습니다.
+Home Assistant 업데이트가 뜨면, 설치하기 전에 앱이 그 버전의 공개 Cloud 파일(GitHub·PyPI, 집 정보는 보내지 않음)을 같은 규칙으로 검사합니다. Cloud가 멈출 버전이면 그 업데이트를 대신 **건너뛰기**하고 이유를 알립니다. Home Assistant는 지금 버전으로 계속 동작합니다. 나중에 새 앱 버전이 그 버전을 지원하면 업데이트가 저절로 다시 표시됩니다. 직접 건너뛴 업데이트는 건드리지 않습니다. 그래도 설치하려면 **설정 → 업데이트 → 건너뛴 항목 표시**에서 설치하세요. Home Assistant Core의 자동 업데이트는 꺼 두세요. 켜져 있으면 앱은 경고만 할 수 있습니다. Home Assistant는 새 Core·OS 버전을 하루에 한 번만 확인하지만, 앱이 1시간마다 확인을 요청하므로 새 버전은 약 1시간 안에 검사됩니다.
+
+Cloud가 멈춰 있고 이 앱의 새 버전만 고칠 수 있는 상황이면, Home Assistant가 새 앱을 알려 주는 즉시 앱이 직접 설치합니다(평소의 자동 업데이트는 하루를 기다립니다). Cloud가 정상일 때는 평소대로 자동 업데이트로 받습니다.
 
 기능 하나에만 영향을 주는 변경(예: 계정 가입, 집 음성 서비스)이면 그 기능만 끄고 나머지 Cloud는 계속 동작하며 알림으로 알려 줍니다.
 
