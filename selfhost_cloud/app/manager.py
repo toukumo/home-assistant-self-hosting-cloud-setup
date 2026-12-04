@@ -59,7 +59,7 @@ def core_version_tuple(value) -> tuple[int, int, int] | None:
 # Manifest fields the shim keeps equal to the built-in Cloud of the running Core
 # (selfhost_guard.MANIFEST_FIELDS). An app update must not undo that sync.
 SYNCED_MANIFEST_FIELDS = ("after_dependencies", "dependencies", "integration_type", "iot_class",
-                          "single_config_entry")
+                          "name", "single_config_entry")
 NEEDS_CONFIG = {"cloud_mode", "api_server_mismatch"}
 
 
@@ -143,9 +143,12 @@ MESSAGES = {
         "Home Assistant の設定チェックが失敗したため、何も再起動していません。設定 > システム > 修理 とログで"
         "理由を確認できます。"),
     "logged_out": (
-        "Home Assistant Cloud is signed out. Sign in again under Settings > Home Assistant Cloud.",
-        "Home Assistant Cloud에서 로그아웃됐습니다. 설정 > Home Assistant Cloud에서 다시 로그인하세요.",
-        "Home Assistant Cloud からログアウトしました。設定 > Home Assistant Cloud で再ログインしてください。"),
+        "Cloud is signed out. Sign in again under Settings > Home Assistant Link "
+        "(called Home Assistant Cloud before 2026.12).",
+        "Cloud에서 로그아웃됐습니다. 설정 > Home Assistant Link(2026.12 이전 이름 Home Assistant Cloud)에서 "
+        "다시 로그인하세요.",
+        "Cloud からログアウトしました。設定 > Home Assistant Link(2026.12 より前は Home Assistant Cloud)で"
+        "再ログインしてください。"),
     "degraded": (
         "Cloud is running, but a small part is limited because Home Assistant changed (for example "
         "account sign-up or the connection status in this app). Remote access, voice and backups keep "
@@ -672,7 +675,11 @@ class Manager:
             if isinstance(live, dict):
                 # Keep what the shim synced to this Core; take the rest from the bundle.
                 for field in SYNCED_MANIFEST_FIELDS:
-                    if field in live:
+                    if field == "name":
+                        # Display only: keep a synced name, else the bundle's.
+                        if isinstance(live.get("name"), str) and live["name"]:
+                            new["name"] = live["name"]
+                    elif field in live:
                         new[field] = live[field]
                     else:
                         new.pop(field, None)
