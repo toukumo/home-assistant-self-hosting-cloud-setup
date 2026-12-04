@@ -37,7 +37,7 @@ NOTIFICATION_ID = "selfhost_cloud_shim"
 VOICE_NOTIFICATION_ID = "selfhost_cloud_voice"
 # Same as selfhost_guard.SHIM_VERSION (a test keeps them equal); used only
 # when selfhost_guard itself cannot be imported.
-SHIM_VERSION = "1.4.1"
+SHIM_VERSION = "1.4.2"
 SERVER_CHECK_SECONDS = 3600
 
 
@@ -67,12 +67,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             return False
         persistent_notification.async_create(
             hass,
-            "Home Assistant Cloud was not started, to keep your login safe. "
+            "Cloud was not started, to keep your login safe. "
             "Open the Self-hosted Cloud app and press Repair. "
             f"(code: {reason})\n\n"
-            "로그인을 보호하려고 Home Assistant Cloud를 시작하지 않았습니다. "
+            "로그인을 보호하려고 Cloud를 시작하지 않았습니다. "
             "Self-hosted Cloud 앱을 열고 복구를 누르세요.\n\n"
-            "ログインを守るため Home Assistant Cloud を起動しませんでした。"
+            "ログインを守るため Cloud を起動しませんでした。"
             "Self-hosted Cloud アプリを開いて修復を押してください。",
             title="Self-hosted Cloud",
             notification_id=NOTIFICATION_ID,

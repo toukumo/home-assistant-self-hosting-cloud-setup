@@ -1,12 +1,12 @@
 # Self-hosted Cloud
 
-Connects the built-in Home Assistant Cloud to your own Cloud server and keeps it working after Home Assistant updates.
+Connects Home Assistant's built-in Cloud (called Home Assistant Link since Home Assistant 2026.12) to your own Cloud server and keeps it working after Home Assistant updates.
 
 ## Setup
 
 1. Start this app and open it from the sidebar.
 2. Choose `ha-connection.json` from your server administrator and press **Connect**. Home Assistant restarts once.
-3. Sign in under **Settings → Home Assistant Cloud** with the account from your server administrator.
+3. Sign in under **Settings → Home Assistant Link** (called Home Assistant Cloud before 2026.12) with the account from your server administrator.
 
 ## What the app does
 
@@ -54,7 +54,7 @@ If the older copy sends Cloud voice to your own speech services, those settings 
 
 1. 앱을 시작하고 사이드바에서 엽니다.
 2. 서버 관리자에게 받은 `ha-connection.json`을 선택하고 **연결**을 누릅니다. Home Assistant가 한 번 재시작됩니다.
-3. **설정 → Home Assistant Cloud**에서 받은 계정으로 로그인합니다.
+3. **설정 → Home Assistant Link**(2026.12 이전 이름 Home Assistant Cloud)에서 받은 계정으로 로그인합니다.
 
 앱은 5분마다 상태를 확인하고, 업데이트 뒤 문제가 있으면 스스로 복구합니다. 알 수 없는 변경이면 로그인을 보호하려고 Cloud를 멈추고, 할 수 있는 조치를 알림으로 알려 줍니다.
 

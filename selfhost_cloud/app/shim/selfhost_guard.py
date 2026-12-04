@@ -27,7 +27,7 @@ import tempfile
 import types
 from urllib.parse import urlsplit
 
-SHIM_VERSION = "1.4.1"
+SHIM_VERSION = "1.4.2"
 BUILTIN = "homeassistant.components.cloud"
 SETTINGS_DIR = "selfhost"
 SETTINGS_FILE = "cloud.json"
@@ -55,6 +55,10 @@ MANIFEST_FIELDS = (
     "iot_class",
     "single_config_entry",
 )
+# Display-only fields that also follow the built-in manifest, so a rename in Core
+# (Home Assistant Cloud became Home Assistant Link in 2026.12) shows here too.
+# They never ask for a restart; the next restart shows them.
+DISPLAY_MANIFEST_FIELDS = ("name",)
 # Built-in preview (Labs) features the self-hosted server does not serve.
 # Leaving them out hides the switch, and Labs clears a stored "on" state.
 DROPPED_MANIFEST_FIELDS = ("preview_features",)
@@ -505,8 +509,14 @@ def sync_package(own: Path | None = None) -> list[str]:
     if manifest.get("requirements") != []:
         manifest["requirements"] = []
         changed = True
-    if changed:
+    display = False
+    for field in DISPLAY_MANIFEST_FIELDS:
+        if isinstance(built_in.get(field), str) and built_in[field] != manifest.get(field):
+            manifest[field] = built_in[field]
+            display = True
+    if changed or display:
         _write(manifest_path, (json.dumps(manifest, indent=2) + "\n").encode())
+    if changed:
         restart.append("manifest")
     return restart
 
