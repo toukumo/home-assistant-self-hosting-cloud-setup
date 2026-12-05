@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare fresh Cloud and HA files together using a known-tested candidate.
+"""Prepare fresh Link and HA files together using a known-tested candidate.
 
 Does not start or install services. Output must be a new, private location.
 """
@@ -51,10 +51,10 @@ def main():
     if not sys.stdin.isatty() or not sys.stderr.isatty():
         p.exit(1, 'A private interactive terminal is required.\n')
     try:
-        api=input('Cloud API hostname: ').strip()
+        api=input('Link API hostname: ').strip()
         remote=input('Home Assistant remote hostname: ').strip()
-        email=input('Cloud account email: ').strip()
-        password=getpass.getpass('Cloud account password: ')
+        email=input('Link account email: ').strip()
+        password=getpass.getpass('Link account password: ')
         if password!=getpass.getpass('Confirm password: '): raise ValueError('Passwords do not match')
         output=assemble(a.output,candidate,a.core_version,api,remote,email,password)
     except (ValueError,OSError) as e:

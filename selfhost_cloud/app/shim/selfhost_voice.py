@@ -147,6 +147,21 @@ class _Request:
         return self.body
 
 
+def check_wyoming(bridge, config: dict) -> None:
+    """The bridge reads replies through the private AsyncClient._reader.
+
+    Building a client does not connect, so this only checks that the wyoming
+    library Core installed still builds clients with that attribute and still
+    has the event reader the bridge calls.
+    """
+    try:
+        client = bridge.AsyncClient.from_uri(config["stt"])
+    except Exception:  # noqa: BLE001 - any doubt turns voice off, never Cloud
+        raise VoiceUnavailable("voice_patch_point_missing") from None
+    if not hasattr(client, "_reader") or not callable(getattr(bridge, "async_read_event", None)):
+        raise VoiceUnavailable("voice_patch_point_missing")
+
+
 def install(config: dict) -> None:
     """Point the bridge at the local services and register the handler."""
     handlers = check_patch_point()
@@ -156,6 +171,7 @@ def install(config: dict) -> None:
         from . import selfhost_voice_bridge as bridge  # noqa: PLC0415
     except ImportError:
         raise VoiceUnavailable("voice_library_missing") from None
+    check_wyoming(bridge, config)
     bridge.STT_URI = config["stt"]
     bridge.TTS_URI = config["tts"]
     bridge.TTS_JA_URI = config.get("tts_ja", config["tts"])

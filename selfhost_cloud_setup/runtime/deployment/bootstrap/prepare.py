@@ -89,7 +89,10 @@ def hostname(value):
 
 
 def write(path, data):
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    # O_EXCL already refuses an existing name or link; Windows has no
+    # O_NOFOLLOW and needs O_BINARY so bytes are written unchanged.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0)
+    fd = os.open(path, flags, 0o600)
     with os.fdopen(fd, 'wb') as f:
         f.write(data if isinstance(data, bytes) else data.encode('utf-8'))
         f.flush()

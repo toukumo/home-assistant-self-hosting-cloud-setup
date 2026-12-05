@@ -4,6 +4,7 @@
 Never merges into an existing HA config and never starts Home Assistant.
 """
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -21,6 +22,18 @@ from build_haos_bundle import _publish_directory
 
 MAX_FILES = 512
 MAX_BYTES = 8 * 1024 * 1024
+
+
+def optional_flags(*names):
+    """Return the open flags this platform has; Windows lacks the POSIX ones.
+
+    Windows also needs O_BINARY, or reads translate CRLF and stop at 0x1A.
+    Callers keep their lstat and fstat identity checks, so links are still
+    refused where O_NOFOLLOW does not exist.
+    """
+    flags = 0
+    for name in names: flags |= getattr(os, name, 0)
+    return flags
 
 
 def unique_object(pairs):
@@ -60,7 +73,7 @@ def collect(candidate):
             raise ValueError('Candidate contains private or hidden data')
         if meta.st_size > MAX_BYTES or total + meta.st_size > MAX_BYTES or len(entries) >= MAX_FILES:
             raise ValueError('Candidate is too large')
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd = os.open(path, os.O_RDONLY | optional_flags('O_NOFOLLOW', 'O_NONBLOCK', 'O_BINARY'))
         try:
             current = os.fstat(fd)
             if not stat.S_ISREG(current.st_mode) or current.st_nlink != 1 or (current.st_dev, current.st_ino) != (meta.st_dev, meta.st_ino):
@@ -81,10 +94,13 @@ def collect(candidate):
 
 
 def read_file(path, limit=1024 * 1024):
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    before = os.lstat(path)
+    if stat.S_ISLNK(before.st_mode): raise OSError(errno.ELOOP, 'Refusing a symbolic link', str(path))
+    fd = os.open(path, os.O_RDONLY | optional_flags('O_NOFOLLOW', 'O_NONBLOCK', 'O_BINARY'))
     try:
         st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_size > limit:
+        if (not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_size > limit
+                or (st.st_dev, st.st_ino) != (before.st_dev, before.st_ino)):
             raise ValueError('Expected a bounded regular setup file')
         with os.fdopen(fd, 'rb', closefd=False) as f: data = f.read(limit + 1)
         if len(data) != st.st_size: raise ValueError('Setup file changed while reading')
@@ -94,7 +110,7 @@ def read_file(path, limit=1024 * 1024):
 
 def put(path, data):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | optional_flags('O_NOFOLLOW', 'O_BINARY'), 0o600)
     with os.fdopen(fd, 'wb') as f: f.write(data); f.flush(); os.fsync(f.fileno())
 
 

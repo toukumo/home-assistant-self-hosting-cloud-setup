@@ -1,4 +1,5 @@
 """Build a version-pinned custom Cloud integration; never installs on live HA."""
+import ast
 import json
 import io
 import tokenize
@@ -222,6 +223,38 @@ def _publish_directory(source, destination):
         raise OSError(number, os.strerror(number), os.fspath(destination))
 
 
+def _verify_core_source_version(version, source):
+    # Full Core checkouts and wheels keep the release constants beside components.
+    # Detached integration exports have no such file and are bound by their caller.
+    if source.name != "cloud" or source.parent.name != "components":
+        return
+    if source.parent.parent.name != "homeassistant":
+        return
+    constants = source.parent.parent / "const.py"
+    if constants.is_symlink() or not constants.is_file():
+        raise ValueError("Core source version metadata must be a regular const.py")
+    names = {"MAJOR_VERSION", "MINOR_VERSION", "PATCH_VERSION"}
+    parts = {}
+    try:
+        for statement in ast.parse(constants.read_text(encoding="utf-8")).body:
+            if isinstance(statement, ast.AnnAssign):
+                targets = [statement.target]
+            elif isinstance(statement, ast.Assign):
+                targets = statement.targets
+            else:
+                continue
+            for target in targets:
+                if isinstance(target, ast.Name) and target.id in names:
+                    if target.id in parts:
+                        raise ValueError("Duplicate Core version constant")
+                    parts[target.id] = ast.literal_eval(statement.value)
+        actual = "{MAJOR_VERSION}.{MINOR_VERSION}.{PATCH_VERSION}".format(**parts)
+    except (KeyError, SyntaxError, TypeError, ValueError) as error:
+        raise ValueError("Cannot determine version from Core source const.py") from error
+    if actual != version:
+        raise ValueError(f"Requested Core {version} does not match source Core {actual}")
+
+
 def build(version, source, destination):
     if not re.fullmatch(r"20\d{2}\.\d{1,2}\.\d+", version):
         raise ValueError("A concrete stable Core version is required")
@@ -229,6 +262,7 @@ def build(version, source, destination):
         raise ValueError("Native source links are refused")
     if not source.is_dir():
         raise SystemExit("Extract native cloud integration from the pinned HA image first")
+    _verify_core_source_version(version, source)
     # Validate all patch anchors in a temporary tree before publishing a bundle.
     with tempfile.TemporaryDirectory() as temporary:
         dest = Path(temporary) / "cloud"
