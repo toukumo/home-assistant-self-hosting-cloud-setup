@@ -190,6 +190,16 @@ MESSAGES = {
         "보냅니다. 서버 관리자가 일부러 설정한 것이 아니라면 알려 주세요.",
         "Link サーバーが一部の Link サービスに別のホストを案内しているため、Home Assistant は Link の"
         "ログイン情報もそこへ送ります。サーバー管理者が意図して設定したものでなければ、伝えてください。"),
+    "switch_stuck": (
+        "Self-hosted Link could not finish switching between the official Home Assistant Link and "
+        "Self-hosted Link. It tries again by itself about once an hour. If configuration.yaml was edited "
+        "meanwhile, check it for a top-level key that appears twice, a << merge key or a second --- document.",
+        "Self-hosted Link가 공식 Home Assistant Link와 Self-hosted Link 사이의 전환을 끝내지 못했습니다. "
+        "약 한 시간마다 스스로 다시 시도합니다. 그사이 configuration.yaml을 고쳤다면 최상위 키가 두 번 나오거나 "
+        "<< 병합 키나 두 번째 --- 문서가 있는지 확인하세요.",
+        "Self-hosted Link は公式の Home Assistant Link と Self-hosted Link の切り替えを完了できませんでした。"
+        "約 1 時間ごとに自動で再試行します。その間に configuration.yaml を編集した場合は、最上位のキーの重複、"
+        "<< マージキー、2 つ目の --- ドキュメントがないか確認してください。"),
     "needs_repair": (
         "Self-hosted Link needs attention. Open the app and press Repair.",
         "Self-hosted Link에 확인이 필요합니다. 앱을 열고 복구를 누르세요.",
@@ -218,7 +228,11 @@ APP_UPDATE_ENTITY = "update.self_hosted_cloud_update"
 
 
 class Refused(Exception):
-    """The request was refused before anything changed; reason is a stable code."""
+    """The request was refused before anything changed; reason is a stable code.
+
+    One exception: restart_needed reports a change that was made, after which
+    the configuration check or the restart of Home Assistant failed.
+    """
 
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
@@ -556,7 +570,7 @@ class Manager:
                 self._event("migration_failed_restored")
                 raise Refused("check_failed") from None
             self._event("migrated_restarting")
-            self.supervisor.restart_core()
+            self._restart_after_change("migrated", check=False)
             return self._event("migrated")
         finally:
             self.lock.release()
@@ -571,11 +585,24 @@ class Manager:
             if self.kind() != "migrated" or not (self.journal / "previous/cloud").is_dir():
                 raise Refused("nothing_to_undo")
             self._undo_files()
-            self.supervisor.check_config()
-            self.supervisor.restart_core()
+            self._restart_after_change("undone")
             return self._event("undone_restarting")
         finally:
             self.lock.release()
+
+    def _restart_after_change(self, done: str, check: bool = True) -> None:
+        """Check and restart Core once files have already changed.
+
+        A failure here must not read as "nothing was changed": the change
+        stays, and the owner is told Home Assistant still needs a restart.
+        """
+        try:
+            if check:
+                self.supervisor.check_config()
+            self.supervisor.restart_core()
+        except Exception:  # noqa: BLE001 - reported as restart_needed
+            self._event("restart_needed", after=done)
+            raise Refused("restart_needed") from None
 
     def _undo_files(self) -> None:
         keep = self.journal / f"undone-{int(time.time())}"
@@ -594,7 +621,11 @@ class Manager:
         if not self.lock.acquire(blocking=False):
             raise Refused("busy")
         try:
-            connection = parse(data) if isinstance(data, bytes) else parse(json.dumps(data).encode())
+            try:
+                connection = parse(data) if isinstance(data, bytes) else parse(json.dumps(data).encode())
+            except ValueError as err:
+                code = str(err)
+                raise Refused(code if re.fullmatch(r"[a-z_]{1,40}", code) else "not_connection_file") from None
             if self.installed():
                 raise Refused("already_installed")
             if reason := self.existing_cloud():
@@ -617,7 +648,7 @@ class Manager:
                 self._event("install_failed_restored")
                 raise Refused("check_failed") from None
             self._event("installed_restarting")
-            self.supervisor.restart_core()
+            self._restart_after_change("installed", check=False)
             return self._event("installed_login_next")
         finally:
             self.lock.release()
@@ -686,8 +717,7 @@ class Manager:
                 if source.exists():
                     os.rename(source, keep / source.name)
             os.rename(self.record, keep / "install.json")
-            self.supervisor.check_config()
-            self.supervisor.restart_core()
+            self._restart_after_change("removed")
             return self._event("removed_restarting")
         finally:
             self.lock.release()
@@ -736,37 +766,81 @@ class Manager:
         except FileNotFoundError:
             pass
 
+    def _resumed_configuration(self, state: dict) -> bytes | None:
+        """configuration.yaml for the way back, or None to keep it; refuses before anything moves."""
+        paused, path = self.journal / "paused", self.config / "configuration.yaml"
+        current = read(path)
+        if sha256(current) == state.get("official_sha256"):
+            return read(paused / "configuration.yaml")
+        if sha256(current) == state.get("original_sha256"):
+            return None
+        # Edited while on the official Link: keep the edits, add the cloud: block back.
+        try:
+            text = current.decode("utf-8")
+        except UnicodeError:
+            raise Refused("configuration_unreadable") from None
+        if "cloud" in _top_keys(text):
+            return None
+        new = text.rstrip() + "\n\n" + read(paused / "cloud-block.yaml").decode("utf-8")
+        _top_keys(new)
+        return new.encode("utf-8")
+
     def _finish_resume_files(self) -> None:
         """Self-hosted files back in place (idempotent); what the official Link wrote is kept aside."""
         paused, path = self.journal / "paused", self.config / "configuration.yaml"
-        state = self._switch_state()
+        new = self._resumed_configuration(self._switch_state())
         for name, live in self.SWITCHED:
             if (paused / name).exists() or (paused / name).is_symlink():
                 target = self.config / live
                 if target.exists() or target.is_symlink():
                     self._aside(target, "official")
                 os.rename(paused / name, target)
-        current = read(path)
-        if sha256(current) == state.get("official_sha256"):
-            write(path, read(paused / "configuration.yaml"), like=path)
-        elif sha256(current) != state.get("original_sha256"):
-            # Edited while on the official Link: keep the edits, add the cloud: block back.
-            try:
-                text = current.decode("utf-8")
-            except UnicodeError:
-                raise Refused("configuration_unreadable") from None
-            if "cloud" not in _top_keys(text):
-                new = text.rstrip() + "\n\n" + read(paused / "cloud-block.yaml").decode("utf-8")
-                _top_keys(new)
-                write(path, new.encode("utf-8"), like=path)
+        if new is not None:
+            write(path, new, like=path)
         os.rename(paused, self.journal / f"resumed-{int(time.time())}")
 
+    def _mark_core_stopped(self) -> None:
+        """Remember that this app stops Core, so a start that fails afterwards is retried."""
+        state = self._load()
+        state["core_stopped_by_app"] = now()
+        self._save(state)
+
+    @staticmethod
+    def _due(state: dict, key: str, seconds: int = 3600) -> bool:
+        try:
+            age = (datetime.now(UTC) - datetime.fromisoformat(state.get(key, ""))).total_seconds()
+        except (TypeError, ValueError):
+            age = seconds
+        return age >= seconds
+
+    def _start_core_again(self, state: dict) -> None:
+        """Start Core after a switch left it stopped, at most once an hour."""
+        if self._due(state, "paused_start_try"):
+            state["paused_start_try"] = now()
+            self._save(state)
+            self._safe(self.supervisor.start_core)
+
     def recover_switch(self) -> str | None:
-        """Finish or undo a switch an app restart interrupted; Core is started again."""
+        """Finish or undo a switch an app restart interrupted; Core is stopped first and started again."""
         phase = self._switch_state().get("phase")
         if phase not in ("pausing", "resuming"):
             return None
+        # Checks that need no stop come first, so a switch stuck on them never stops Core.
+        if phase == "pausing":
+            known = {"state.json", "configuration.yaml", "cloud-block.yaml", *(name for name, _ in self.SWITCHED)}
+            if any(item.name not in known for item in (self.journal / "paused").iterdir()):
+                raise Refused("unknown_layout")
+        else:
+            self._resumed_configuration(self._switch_state())
+        state = self._load()
+        if not self._due(state, "switch_retry_at"):
+            # The last attempt stopped Core and still failed: not again within the hour.
+            raise Refused(str(state.get("switch_retry_reason") or "switch_stuck"))
+        self._mark_core_stopped()
         try:
+            # Files never move under a running (or starting) Core: the official
+            # integration could save its own files over the ones put back.
+            self.supervisor.stop_core()
             if phase == "pausing":
                 self._undo_pause_files()
                 for leftover in (self.journal / "paused").iterdir():
@@ -775,8 +849,19 @@ class Manager:
                 os.rename(self.journal / "paused", self.journal / f"pause-undone-{int(time.time())}")
             else:
                 self._finish_resume_files()
+        except Exception as err:
+            state = self._load()
+            state["switch_retry_at"] = now()
+            state["switch_retry_reason"] = getattr(err, "reason", type(err).__name__)
+            self._save(state)
+            raise
         finally:
             self._safe(self.supervisor.start_core)
+        state = self._load()
+        if "switch_retry_at" in state or "switch_retry_reason" in state:
+            state.pop("switch_retry_at", None)
+            state.pop("switch_retry_reason", None)
+            self._save(state)
         return self._event("switch_recovered", phase=phase)["state"]
 
     def use_official(self) -> dict:
@@ -818,6 +903,7 @@ class Manager:
             self._set_switch(phase="pausing", at=now(), app=self.app_version,
                              original_sha256=sha256(original), official_sha256=sha256(stripped))
             self._event("pausing")
+            self._mark_core_stopped()
             failure = None
             try:
                 self.supervisor.stop_core()
@@ -848,24 +934,43 @@ class Manager:
             self.lock.release()
 
     def back_to_selfhosted(self) -> dict:
-        """Owner pressed "Back to Self-hosted Link": put the paused files back exactly."""
+        """Owner pressed "Back to Self-hosted Link": put the paused files back exactly.
+
+        Also finishes a way back that stopped halfway (phase resuming).
+        """
         if not self.lock.acquire(blocking=False):
             raise Refused("busy")
         try:
-            if self._switch_state().get("phase") != "paused":
+            phase = self._switch_state().get("phase")
+            if phase not in ("paused", "resuming"):
                 raise Refused("not_paused")
             if self.supervisor.busy():
                 raise Refused("busy_backup")
-            if not (self.journal / "paused/cloud").is_dir():
+            if phase == "paused" and not (self.journal / "paused/cloud").is_dir():
                 raise Refused("unknown_layout")
+            # A configuration.yaml edited on the official Link must still take the
+            # cloud: block back: refuse now, while nothing has moved and Core runs.
+            self._resumed_configuration(self._switch_state())
             self._set_switch(phase="resuming", resumed_at=now())
             self._event("resuming")
+            self._mark_core_stopped()
             checked = True
             try:
-                self.supervisor.stop_core()
+                try:
+                    self.supervisor.stop_core()
+                except Exception:  # noqa: BLE001 - nothing moved yet; the owner can try again
+                    if phase == "paused":
+                        self._set_switch(phase="paused")
+                    raise Refused("stop_failed") from None
                 self._finish_resume_files()
                 state = self._load()
+                if state.get("notified"):
+                    # Take down a shown notice (such as switch_stuck) now: once
+                    # "notified" is cleared, nothing else would dismiss it.
+                    self._safe(self.supervisor.dismiss, NOTIFICATION_ID)
                 state["notified"] = {}
+                state.pop("switch_retry_at", None)
+                state.pop("switch_retry_reason", None)
                 self._save(state)
                 try:
                     self.supervisor.check_config()
@@ -937,30 +1042,31 @@ class Manager:
             try:
                 if self.recover_switch():
                     return {"state": "switch_recovered"}
-            except Exception as err:  # noqa: BLE001 - reported; tried again next pass
-                return self._event("switch_stuck", reason=getattr(err, "reason", type(err).__name__))
+            except Exception as err:  # noqa: BLE001 - reported; tried again on a later pass
+                reason = getattr(err, "reason", type(err).__name__)
+                self._notify(self._load(), "switch_stuck", reason)
+                return self._event("switch_stuck", reason=reason)
             if self.paused():
                 # The owner chose the official Link: nothing to watch or repair,
                 # but Core must not stay stopped after a switch.
+                state = self._load()
                 if not self.supervisor.core_running():
-                    state = self._load()
-                    try:
-                        age = (datetime.now(UTC) - datetime.fromisoformat(state.get("paused_start_try", ""))).total_seconds()
-                    except ValueError:
-                        age = 3600
-                    if age >= 3600:
-                        state["paused_start_try"] = now()
-                        self._save(state)
-                        self._safe(self.supervisor.start_core)
+                    self._start_core_again(state)
+                elif state.pop("core_stopped_by_app", None):
+                    self._save(state)
                 return self._event("paused")
             if not self.supervisor.core_running():
                 state = self._load()
                 state.setdefault("core_down_since", now())
                 self._save(state)
+                if state.get("core_stopped_by_app"):
+                    # This app stopped Core for a switch and starting it again failed.
+                    self._start_core_again(state)
                 return self._event("core_not_running", since=state["core_down_since"])
             version = self.supervisor.core_version()
             state = self._load()
-            if state.pop("core_down_since", None):
+            down, stopped = state.pop("core_down_since", None), state.pop("core_stopped_by_app", None)
+            if down or stopped:
                 self._save(state)
             self._confirm_rollback(state, version)
             pending = state.get("rollback")
@@ -1177,6 +1283,8 @@ class Manager:
             state["rollback"] = {"from": version, "to": target, "app": self.app_version, "at": now()}
             for table in ("restarts", "waiting"):
                 state.setdefault(table, {}).pop(f"{target}:{self.build}", None)
+            if state.get("notified"):
+                self._safe(self.supervisor.dismiss, NOTIFICATION_ID)
             state["notified"], state["odd"] = {}, 0
             self._save(state)
             threading.Thread(target=self._core_update, args=(target,), name="selfhost_rollback",
@@ -1339,6 +1447,8 @@ class Manager:
                 raise Refused("paused")
             changed = self.ensure_files()
             state = self._load()
+            if state.get("notified"):
+                self._safe(self.supervisor.dismiss, NOTIFICATION_ID)
             state["notified"] = {}
             return self._restart_once(state, self.supervisor.core_version(), "manual", changed, manual=True)
         finally:

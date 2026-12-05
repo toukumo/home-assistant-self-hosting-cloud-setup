@@ -15,7 +15,7 @@
     "webhook",
     "web_rtc"
   ],
-  "documentation": "https://github.com/toukumo/Home-Assistant-Self-Hosting-Cloud",
+  "documentation": "https://github.com/toukumo/home-assistant-self-hosting-link-setup",
   "integration_type": "system",
   "iot_class": "cloud_push",
   "loggers": [
@@ -26,5 +26,5 @@
   ],
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.5.1"
+  "version": "1.5.2"
 }
