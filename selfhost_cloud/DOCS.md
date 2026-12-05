@@ -20,6 +20,14 @@ Connects Home Assistant's built-in Link (called Home Assistant Cloud before Home
 - A change that only touches one feature (for example account sign-up, or your own voice services) turns off just that feature, keeps the rest of Link running, and says so in a notification.
 - If Link stops after a Home Assistant update and worked on an earlier version, the app page shows **Go back to <version>**. It installs that earlier Home Assistant (a backup is made first) and holds back the newer one. It never goes back to 2026.11.2, and it only acts when you press the button.
 
+## What the Link screens show
+
+Home Assistant's own Link screens stay as they are, with Self-hosted Link wording: the account card says **Self-hosted Link account** and **Self-hosted, no subscription needed**; Nabu Casa account buttons, the subscription thank-you text, external activation, the custom domain tip and Amazon Alexa (not offered) are hidden. Remote access notifications say Self-hosted Link. If Home Assistant changes these screens, they simply show Home Assistant's original text (the subscription line then says "Unknown"); Link keeps working.
+
+**Google Home:** in the Google Home app tap **Add → Works with Google Home**, choose the service your Link server administrator set up (its name may start with "[test]"), and sign in with your Self-hosted Link account. Then turn on Google Home (called Google Assistant on older Home Assistant) under **Settings → Voice assistants**.
+
+Link 화면에는 Self-hosted Link 문구가 보입니다(계정 카드, 구독 필요 없음). Nabu Casa 계정 버튼·후원 문구·외부 활성화·사용자 도메인 안내·Alexa(제공하지 않음)는 숨겨집니다. **Google Home 연결:** Google Home 앱에서 **추가 → Google Home과 호환**을 누르고 Link 서버 관리자가 만든 서비스(이름 앞에 "[test]"가 붙을 수 있음)를 골라 Self-hosted Link 계정으로 로그인한 뒤, **설정 → 음성 어시스턴트**에서 Google Home(이전 Home Assistant에서는 Google Assistant)을 켭니다.
+
 ## Running it without a developer
 
 The app is built so that nobody has to change code to keep Link working:

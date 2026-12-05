@@ -27,13 +27,13 @@ import tempfile
 import types
 from urllib.parse import urlsplit
 
-SHIM_VERSION = "1.5.2"
+SHIM_VERSION = "1.6.0"
 BUILTIN = "homeassistant.components.cloud"
 SETTINGS_DIR = "selfhost"
 SETTINGS_FILE = "cloud.json"
 STATUS_FILE = "shim-status.json"
-OWN_MODULES = frozenset({"__init__", "selfhost_guard", "selfhost_login", "selfhost_rules", "selfhost_voice",
-                         "selfhost_voice_bridge"})
+OWN_MODULES = frozenset({"__init__", "selfhost_guard", "selfhost_login", "selfhost_rules", "selfhost_ui",
+                         "selfhost_voice", "selfhost_voice_bridge"})
 # Outcome of the optional local voice setup in this process: off, on or
 # unavailable:<reason>. Cloud runs either way.
 voice_state = "off"

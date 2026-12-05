@@ -4,7 +4,8 @@
 Home Assistant's own Link integration does all the work. This package only
 swaps the login client for one that talks to the self-hosted server, before
 the built-in setup runs, and (when configured) answers Link voice requests
-with the home's own Wyoming services. If that swap cannot be made safely, Link stays
+with the home's own Wyoming services. It also puts Self-hosted Link wording into
+Link's notices and screens (selfhost_ui). If that swap cannot be made safely, Link stays
 stopped and a notification explains what to do; stored tokens are untouched.
 
 The HAOS app "Self-hosted Link" installs, checks and repairs these files.
@@ -38,7 +39,7 @@ NOTIFICATION_ID = "selfhost_cloud_shim"
 VOICE_NOTIFICATION_ID = "selfhost_cloud_voice"
 # Same as selfhost_guard.SHIM_VERSION (a test keeps them equal); used only
 # when selfhost_guard itself cannot be imported.
-SHIM_VERSION = "1.5.2"
+SHIM_VERSION = "1.6.0"
 SERVER_CHECK_SECONDS = 3600
 
 
@@ -101,6 +102,15 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     except Exception as err:  # noqa: BLE001
         _LOGGER.warning("Self-hosted Link could not keep Alexa off: %s", err)
         warnings.append("alexa_hook_unavailable")
+    try:
+        # Self-hosted Link wording in notices and on the Link screens (optional).
+        from . import selfhost_ui  # noqa: PLC0415
+
+        warnings.extend(selfhost_ui.install_notices(hass))
+        warnings.extend(await selfhost_ui.async_setup_frontend(hass))
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Self-hosted Link wording is off: %s", err)
+        warnings.append("ui_adapter_unavailable")
     try:
         await _voice_notice(hass, voice)
     except Exception:  # noqa: BLE001

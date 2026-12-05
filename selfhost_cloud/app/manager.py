@@ -31,8 +31,10 @@ import yaml
 
 from connection import SERVER_FIELDS, Connection, local_voice, parse, validate
 
-OWN_MODULES = ("__init__.py", "selfhost_guard.py", "selfhost_login.py", "selfhost_rules.py", "selfhost_voice.py",
-               "selfhost_voice_bridge.py")
+OWN_MODULES = ("__init__.py", "selfhost_guard.py", "selfhost_login.py", "selfhost_rules.py", "selfhost_ui.py",
+               "selfhost_voice.py", "selfhost_voice_bridge.py")
+# Shim files that are not Python modules (the Link screen adapter); put back like the modules.
+OWN_ASSETS = ("selfhost-link-ui.js",)
 SETTINGS = ("cloud.json", "jwt-public.pem", "ca.pem")
 NOTIFICATION_ID = "selfhost_cloud_app"
 # Shim refusals the app cannot fix by rewriting files. Any refusal not listed
@@ -355,7 +357,7 @@ class Manager:
         manifest = json.loads((self.bundle / "manifest.json").read_text())
         self.shim_version = manifest["version"]
         digest = hashlib.sha256()
-        for name in (*OWN_MODULES, "manifest.json"):
+        for name in (*OWN_MODULES, *OWN_ASSETS, "manifest.json"):
             digest.update(name.encode() + b"\0" + (self.bundle / name).read_bytes())
         self.build = digest.hexdigest()[:12]
 
@@ -994,7 +996,7 @@ class Manager:
         if not self.shim.is_dir():
             shutil.copytree(self.bundle, self.shim, ignore=shutil.ignore_patterns("__pycache__"))
             changed.append("custom_components/cloud")
-        for name in OWN_MODULES:
+        for name in (*OWN_MODULES, *OWN_ASSETS):
             target, source = self.shim / name, (self.bundle / name).read_bytes()
             if not target.is_file() or target.read_bytes() != source:
                 write(target, source)
